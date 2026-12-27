@@ -1,76 +1,78 @@
+<p align="right"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
+
 # Nikon Z50II C1.03 QEMU (`z502-c103-qemu`)
 
-独立、模块化、洁净室管理的 **Nikon Z50II（固件 C1.03 / Ver.01.03.d0）** QEMU 10.2.4 仿真工程与插件回归测试床。
+A standalone, modular, clean-room **QEMU 10.2.4** emulation and firmware-plugin regression testbed for the **Nikon Z50II (firmware C1.03 / Ver.01.03.d0)**.
 
-本项目基于同代 EXPEED 7 开源参考架构（`zf-qemu` / `z63-qemu` / `z8-qemu`）构建模块化外设补丁，挂载真实 **STM32F4 机身 MCU（`ex2295_010300.bi`，`-smp 4,maxcpus=5`）联仿** 与完整 **128 MiB 真机 NOR 切片（`loader` + `SNOR_USER`）**，**全程零 `guest_writes`、零伪造图像字节**。
+Built on modular EXPEED 7 reference foundations (`zf-qemu` / `z63-qemu` / `z8-qemu`), this repository co-simulates the real **STM32F4 body MCU (`ex2295_010300.bi`, `-smp 4,maxcpus=5`)** alongside a full **128 MiB camera NOR slice (`loader` + `SNOR_USER`)**, with **zero `guest_writes` and zero forged image bytes**.
 
-## 当前达成状态（核心里程碑 M0–M5 100%）
+## Current Status (Core Milestones M0–M5: 100%)
 
-| 里程碑 | 状态 | 核心能力与实测验收 |
+| Milestone | Status | Key Capabilities & Verified Acceptance |
 | :--- | :---: | :--- |
-| **M0 准备与启动** | ✅ 100% | 固件/NOR 校验切分、QEMU 10.2.4 离线构建（`1997/1997`，`-Werror`）、4×A53 + Linux 4.14.313 BusyBox + NAND + `z63log-c103` 冷启动 |
-| **M1 真 MCU 联仿** | ✅ 100% | 真实 `ex2295_010300.bi` 与 EXPEED 双向 256B 帧握手、PF 4×5 按键矩阵、拨盘、9 档模式盘 ADC 与两段快门 |
-| **M2 显示与菜单** | ✅ 100% | 双输出 LCD/EVF scanout、眼传感器切换、FT5x 后屏触控、全菜单遍历与 3 次独立冷启动回归 |
-| **M3 取景与 SD 卡** | ✅ 100% | DX `5600×3728` 14-bit RGGB 合成取景、合成 Z 卡口镜头、单槽 SDHCI 与原厂菜单格式化 4 GiB FAT32 SD 卡 |
-| **M4 JPG 与 HE 拍图** | ✅ 100% | 连续 3 对原厂 MPF JPEG（`5568×3712`）+ 14-bit TicoRAW HE NEF（`5600×3728`）落盘，外部独立像素解码与拍后 Live View 恢复全通（[M4 证据](docs/evidence/M4-final-3jpg-3he-nef.md)） |
-| **M5 插件回归床** | ✅ 100% | 原厂 C15（23 张 JPEG）& C30（45 张 JPEG）预拍闭环（[M5-2c](docs/evidence/M5-2c-hsfc-pipeline-pass.md)、[M5-2d](docs/evidence/M5-2d-stock-c30-continuous-pass.md)）；外挂 C1.03 V1.1 合体插件实测 C15 `15+3` 精确落盘 **18 NEF / 0 JPG**、`cancel/early-full/wrap` 零泄漏与 14-bit 独立解码（[M5-3e](docs/evidence/M5-3e-v11-e2e-acceptance.md)）；v18 拍照 LCD/EVF 电量 HUD 实测通过（[M5-3c](docs/evidence/M5-3c-v18-four-mode-hud.md)） |
-| **M6 WebUI 与扩展** *(可选)* | 🔄 66.7% | 交互式 localhost WebUI（3 FPS 推流、机身按键/触控/眼感应/9 档模式盘、拍照计数条、DCIM JPG/NEF 导出）与自动化冒烟套件已合入 |
+| **M0 · Bring-Up & Skeleton** | ✅ 100% | Firmware/NOR integrity & read-only slicing, offline QEMU 10.2.4 build (`1997/1997`, `-Werror`), 4×A53 RTOS + Linux 4.14.313 BusyBox + NAND + `z63log-c103` cold boot |
+| **M1 · Real Body MCU Co-Sim** | ✅ 100% | Real `ex2295_010300.bi` ↔ EXPEED bidirectional 256-byte frame handshake, PF 4×5 key matrix, dials, 9-position mode dial ADC, and two-stage shutter |
+| **M2 · Display, Menu & Touch** | ✅ 100% | Dual LCD/EVF scanout, eye-sensor switching, FT5x rear touchscreen, full menu traversal, and 3× independent cold-boot regression |
+| **M3 · DX Live View & SD Card** | ✅ 100% | Synthetic DX `5600×3728` 14-bit RGGB live view, synthetic Z-mount lens, single-slot SDHCI, and in-camera formatting of a 4 GiB FAT32 virtual SD card |
+| **M4 · Still Capture (JPG + HE NEF)** | ✅ 100% | 3 consecutive stock MPF JPEGs (`5568×3712`) + 14-bit TicoRAW HE NEFs (`5600×3728`) written to SD, external independent pixel decode, and post-shot Live View recovery ([M4 evidence](docs/evidence/M4-final-3jpg-3he-nef.md)) |
+| **M5 · C1.03 Plugin Testbed** | ✅ 100% | Stock C15 (23 JPEGs) & C30 (45 JPEGs) pre-release capture closure ([M5-2c](docs/evidence/M5-2c-hsfc-pipeline-pass.md), [M5-2d](docs/evidence/M5-2d-stock-c30-continuous-pass.md)); external C1.03 V1.1 combo plugin verified end-to-end with C15 `15+3` producing **18 NEF / 0 JPG**, zero-leak `cancel`/`early-full`/`wrap`, independent 14-bit HE pixel decode ([M5-3e](docs/evidence/M5-3e-v11-e2e-acceptance.md)), and v18 still LCD/EVF battery HUD ([M5-3c](docs/evidence/M5-3c-v18-four-mode-hud.md)) |
+| **M6 · WebUI & Extensions** *(Optional)* | 🔄 66.7% | Interactive localhost WebUI (3 FPS live stream, body keys/touch/eye sensor/9-position mode dial, capture counter bar, DCIM JPG/NEF export) and automated smoke suite |
 
-详细进度与证据文档见 [project/roadmap.json](project/roadmap.json)、[docs/ROADMAP.md](docs/ROADMAP.md) 与离线看板 [dashboard/index.html](dashboard/index.html)。
+See [project/roadmap.json](project/roadmap.json), [docs/ROADMAP.en.md](docs/ROADMAP.en.md), and the offline dashboard [dashboard/index.html](dashboard/index.html) for full tracking.
 
 ---
 
-## 快速开始
+## Quick Start
 
-### 1. 查看项目进度面板（CLI + Web）
+### 1. Project Progress Dashboard (CLI + Web)
 
 ```powershell
-# 终端查看总进度条与 M0–M6 各阶段进度条
+# Terminal progress bars across M0–M6
 python tools/dashboard.py
 
-# 启动本地可交互 Web 管理面板
+# Interactive localhost Web dashboard
 python tools/dashboard.py --serve --port 8770
 
-# 或直接打开离线静态面板
+# Or open the static HTML dashboard directly
 start dashboard\index.html
 ```
 
-### 2. 初始化本地输入（仅需执行一次，产物留在 `.local/`，不入库）
+### 2. Prepare Local Inputs (One-Time, Ignored in `.local/`)
 
-用户需自备本地合法获取的 Nikon Z50II C1.03 原厂固件与本机 128 MiB NOR 备份，运行指纹校验并只读切分 `loader` 与 `SNOR_USER`：
+Supply your own legally obtained Nikon Z50II C1.03 stock firmware files and a 128 MiB NOR backup from your own camera, then verify fingerprints and slice `loader` + `SNOR_USER` read-only into `.local/inputs/`:
 
 ```powershell
 python tools/verify_inputs.py --config .local/config.json --extract-nor
 ```
 
-### 3. WSL 离线构建 QEMU 10.2.4
+### 3. Offline QEMU 10.2.4 Build in WSL
 
-WSL（Ubuntu）需安装 Python 3.12+（含 venv）、Git、GCC、Make、Meson、Ninja、pkg-config，以及 GLib、zlib、libfdt、pixman、libjpeg、x264、x265 开发包。构建本身无需任何相机固件数据：
+WSL (Ubuntu) requires Python 3.12+ (with `venv`), Git, GCC, Make, Meson, Ninja, `pkg-config`, and development packages for GLib, zlib, libfdt, pixman, libjpeg, x264, and x265. Building QEMU itself requires no camera firmware data:
 
 ```powershell
 wsl.exe --exec python3 tools/build.py --source ../qemu-10.2.4 --subprojects /path/to/subprojects --jobs 12
 ```
 
-构建器从固定上游提交导出 QEMU `10.2.4`（`3e0bcba1ca7d`）与 `zf-qemu`（`e673d38`）并应用 `qemu/z502-*.patch` 补丁序列，将 `qemu-system-aarch64`、`qemu-img` 和 `libinsn.so` 发布至 `.local/build/`。
+The builder exports pinned upstream QEMU `10.2.4` (`3e0bcba1ca7d`) and `zf-qemu` (`e673d38`), applies `qemu/z502-*.patch`, and publishes `qemu-system-aarch64`, `qemu-img`, and `libinsn.so` to `.local/build/`.
 
-### 4. 核心回归与实跑验证
+### 4. Core Self-Checks & Live Firmware Regressions
 
 ```powershell
-# 项目全量静态与离线自检（Windows / WSL 均可）
+# Host static, hygiene, and unit-test gates (Windows or WSL)
 python tools/check_project.py
 python tools/audit_m4_final_patches.py --repo . --strict
 python tools/audit_release_readiness.py --repo . --strict
 
-# WSL 实机固件回归（需已就绪 .local/build 与 .local/inputs）
+# Live WSL regressions (requires .local/build and .local/inputs)
 wsl.exe --exec python3 tests/smoke_z502.py --count
 wsl.exe --exec python3 tests/m4_he_still.py --sd-seed <clean-4g-card.img> --nand-seed <nand.img>
 wsl.exe --exec python3 tests/m5_stock_c15_live.py --sd-seed <clean-4g-card.img> --nand-seed <nand.img> --mode both
 
-# V1.1 合体插件 6 场景 RAW-only 预拍实跑（支持 --dry-run）
+# V1.1 combo plugin 6-scenario RAW-only pre-capture runner (also supports --dry-run)
 wsl.exe --exec python3 tests/m5_v11_precapture_live.py --mode C15 --scenario all --eg-patch .local/inputs/eg_v11.bi --sd-seed <clean-4g-card.img> --nand-seed <nand.img> --nef-decoder-exe .local/bin/he_nef_decode_cli --require-nef-pixels
 ```
 
-### 5. 启动交互式 WebUI 相机面板
+### 5. Interactive Camera WebUI
 
 ```powershell
 python tools/webui.py --help
@@ -78,32 +80,41 @@ python tools/webui.py --help
 
 ---
 
-## 目录结构
+## Documentation
 
-| 路径 | 职责 |
+| English | 简体中文 | Description |
+| :--- | :--- | :--- |
+| [docs/USER-GUIDE.en.md](docs/USER-GUIDE.en.md) | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | End-to-end operator manual: build, WebUI, M4 capture audit, M5 plugin workflow |
+| [docs/ROADMAP.en.md](docs/ROADMAP.en.md) | [docs/ROADMAP.md](docs/ROADMAP.md) | M0–M6 milestone goals, strict DoD criteria, and risk mitigations |
+| [docs/REUSE-MAP.en.md](docs/REUSE-MAP.en.md) | [docs/REUSE-MAP.md](docs/REUSE-MAP.md) | Cross-repository reuse matrix (`zf-qemu`, `z63-qemu`, `z8-qemu`, `zr-qemu`) |
+| [docs/LESSONS-FROM-C102.en.md](docs/LESSONS-FROM-C102.en.md) | [docs/LESSONS-FROM-C102.md](docs/LESSONS-FROM-C102.md) | Post-mortem of the 8 anti-patterns from early C1.02 emulation and C1.03 guards |
+
+## Repository Layout
+
+| Path | Responsibility |
 | :--- | :--- |
-| [AGENTS.md](AGENTS.md) | 工程红线（8 条禁令）与标准 Git / DoD 验收规范 |
-| [qemu/](qemu/) | 面向 QEMU 10.2.4 的模块化 `nikon-z502-c103` 补丁与板级源码 |
-| [tools/](tools/) | 离线构建器、固件/NOR 校验、媒体与 14-bit HE NEF 审计、M5 插件回归工具链、看板与发布审计 |
-| [tests/](tests/) | 离线单元测试、WSL 集成测试（M0–M5）、V1.1 六场景实跑器与 WebUI 合同测试 |
-| [z502_webui/](z502_webui/) | 本地浏览器交互式相机控制台与 SD 媒体导出服务 |
-| [docs/](docs/) | 路线图、复用图谱、C1.02 避坑复盘与全部 M0–M6 实证报告（`docs/evidence/`） |
-| [config/](config/) | C1.03 固件固定指纹定义与上游参考仓库基线 |
-| [project/roadmap.json](project/roadmap.json) | 项目进度唯一数据源（SSOT） |
-| [dashboard/index.html](dashboard/index.html) | 自动生成的离线可视化看板 |
-| `.local/` | **Git 忽略目录**：本地固件输入、QEMU 构建产物、SD/NAND 种子与运行日志 |
+| [AGENTS.md](AGENTS.md) | Engineering hard rules (8 invariants) and standard Git / DoD workflow |
+| [qemu/](qemu/) | Modular `nikon-z502-c103` patches and board headers for QEMU 10.2.4 |
+| [tools/](tools/) | Offline builder, input/NOR verifier, 14-bit HE NEF & media auditors, M5 plugin regression toolchain, dashboard, and release-readiness checks |
+| [tests/](tests/) | Offline unit tests, WSL M0–M5 integration suites, V1.1 6-scenario live runner, and WebUI contract tests |
+| [z502_webui/](z502_webui/) | Localhost browser camera console and DCIM SD export server |
+| [docs/evidence/](docs/evidence/) | Verification reports across M0–M6 |
+| [config/](config/) | Pinned C1.03 firmware fingerprints and upstream reference baselines |
+| [project/roadmap.json](project/roadmap.json) | Single source of truth (SSOT) for project progress |
+| [dashboard/index.html](dashboard/index.html) | Auto-generated offline visual dashboard |
+| `.local/` | **Git-ignored** workspace for local firmware inputs, QEMU build artifacts, SD/NAND seeds, and run logs |
 
 ---
 
-## 致谢与上游参考
+## Acknowledgments
 
-本项目参考并致谢以下开源研究与工具项目：
+This project builds on and gratefully acknowledges:
 
-- **QEMU**（`10.2.4`）与 **WonderLantern / `zf-qemu`、`z63-qemu`、`z8-qemu`**（EXPEED 7 模块化板级与外设仿真底座）
-- **Nikon Z 系列开源社区**在 EXPEED 7 固件分析、TicoRAW HE 编码/解码与插件架构方面的公开研究
+- **QEMU** (`10.2.4`) and **WonderLantern / `zf-qemu`, `z63-qemu`, `z8-qemu`** for modular EXPEED 7 board and peripheral emulation foundations.
+- The **Nikon Z open-source community** for public research on EXPEED 7 firmware architecture, TicoRAW HE encoding/decoding, and camera plugin tooling.
 
-## 许可证与免责声明
+## License & Disclaimer
 
-- 本仓库源代码、补丁与脚本遵循 **[GNU General Public License v2.0 or later（GPL-2.0-or-later）](LICENSE)** 开源发布。
-- 本仓库**不包含**任何尼康原厂固件、解密镜像、128 MiB NOR 备份、加密密钥、实拍 `.NEF`/`.JPG` 文件或个人隐私路径。
-- 本项目为非官方独立研究工程，与尼康公司（Nikon Corporation）无任何隶属、授权或背书关系；"Nikon" 与 "Z50II" 为尼康公司商标。
+- Source code, patches, and scripts in this repository are licensed under the **[GNU General Public License v2.0 or later (GPL-2.0-or-later)](LICENSE)**.
+- This repository contains **zero** Nikon firmware images, decrypted binaries, 128 MiB NOR backups, encryption keys, camera-captured `.NEF`/`.JPG` files, or private host paths.
+- This is an unofficial, independent research project and is **not** affiliated with, endorsed by, or sponsored by Nikon Corporation. "Nikon" and "Z50II" are trademarks of Nikon Corporation.

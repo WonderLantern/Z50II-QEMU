@@ -1,3 +1,5 @@
+<p align="right"><a href="ROADMAP.en.md">English</a> | <b>简体中文</b></p>
+
 # Z50II C1.03 QEMU 实施路线图与验收门槛
 
 > **进度唯一数据源**：[project/roadmap.json](../project/roadmap.json)。本文档说明阶段目标、DoD 验收门槛与排期基线；查看实时进度条与更新任务请使用 `python tools/dashboard.py`。

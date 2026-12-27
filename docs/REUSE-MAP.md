@@ -1,3 +1,5 @@
+<p align="right"><a href="REUSE-MAP.en.md">English</a> | <b>简体中文</b></p>
+
 # 跨仓复用图谱（Z50II C1.03 QEMU）
 
 > 核心原则：**凡是同代 EXPEED 7 参考仓已经验证跑通的通用外设、构建器、TCG 插件与 WebUI，优先直接移植并标注上游来源与许可证（GPL-2.0-or-later），只把精力集中在 Z50II C1.03 的机型差异点。**

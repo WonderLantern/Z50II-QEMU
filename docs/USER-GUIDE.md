@@ -1,3 +1,5 @@
+<p align="right"><a href="USER-GUIDE.en.md">English</a> | <b>简体中文</b></p>
+
 # Nikon Z50II C1.03 QEMU 操作手册
 
 本手册串联 `z502-c103-qemu` 从环境准备、离线构建、一键启动、WebUI 交互、冒烟测试到 M4 拍照审计与 M5 插件回归的完整流程。所有私有固件、NOR 切片、运行日志与导出报告均保留在 Git 忽略目录 `.local/` 中。
