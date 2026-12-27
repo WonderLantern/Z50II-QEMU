@@ -443,6 +443,32 @@ class TestZpluginToPatchmap(unittest.TestCase):
         self.assert_converter_failed(result, "aliases protected path")
         self.assertEqual(src.read_text(encoding="utf-8"), original_text)
 
+    def test_nor_unit_footprint_and_max_nor_units_gate(self) -> None:
+        src = self.root / "nor-units.zplugin.json"
+        # Two hunks in unit 0, one hunk crossing unit 0->1 boundary, one hunk in unit 3.
+        # Touched 64 KiB units: 0, 1, 3 => 3 units total; 1 cross-unit hunk.
+        src.write_text(
+            json.dumps(
+                {
+                    "base_size": 0x40000,
+                    "hunks": [
+                        {"name": "u0_a", "offset": "0x100", "expect_hex": "0001", "write_hex": "aa01"},
+                        {"name": "u0_u1_cross", "offset": "0xfffe", "expect_hex": "00010203", "write_hex": "10111213"},
+                        {"name": "u3_a", "offset": "0x30010", "expect_hex": "00", "write_hex": "ff"},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        ok_res = self.run_converter("--input", src, "--summary", "--max-nor-units", "3")
+        self.assertEqual(ok_res.returncode, 0, ok_res.stderr)
+        self.assertIn("nor_units: 3 x 64 KiB [0x0, 0x10000, 0x30000]", ok_res.stdout)
+        self.assertIn("cross_unit_hunks: 1 (u0_u1_cross)", ok_res.stdout)
+
+        over_res = self.run_converter("--input", src, "--summary", "--max-nor-units", "2")
+        self.assert_converter_failed(over_res, "NOR erase unit budget exceeded")
+
 
 if __name__ == "__main__":
     unittest.main()

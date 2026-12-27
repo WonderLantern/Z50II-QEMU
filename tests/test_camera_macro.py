@@ -53,6 +53,7 @@ class TestCameraMacroEngine(unittest.TestCase):
         expected_presets = (
             "enter-hud-m",
             "menu-roundtrip",
+            "i-menu-roundtrip",
             "shutter-single",
             "precapture-15-3",
             "disp-cycle-4",

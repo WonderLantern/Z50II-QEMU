@@ -24,6 +24,7 @@ ZPLUGIN_HEADER_SIZE = 256
 ZPLUGIN_RECORD_SIZE = 32
 ZPLUGIN_HEADER_FMT = "<8s4H4I32s32s4Q32s32s32s32s"
 ZPLUGIN_RECORD_FMT = "<IIQQII"
+Z502_NOR_UNIT_SIZE = 65536  # Z50II SPI NOR PATCH_EG erase unit (64 KiB)
 
 HUNK_ARRAY_KEYS = ("hunks", "patches", "records", "edits", "entries")
 HUNK_NAME_KEYS = ("name", "label", "id", "symbol")
@@ -172,6 +173,31 @@ def validate_hunks(hunks: list[PatchHunk], base_size: int) -> list[PatchHunk]:
     return ordered
 
 
+def compute_nor_unit_footprint(
+    hunks: list[PatchHunk],
+    *,
+    unit_size: int = Z502_NOR_UNIT_SIZE,
+) -> dict[str, object]:
+    if type(unit_size) is not int or unit_size <= 0:
+        raise ValueError("unit_size must be a positive integer")
+    units: set[int] = set()
+    cross_unit_hunks: list[str] = []
+    for hunk in hunks:
+        first_unit = hunk.offset // unit_size
+        last_unit = (hunk.end - 1) // unit_size
+        for unit in range(first_unit, last_unit + 1):
+            units.add(unit)
+        if last_unit > first_unit:
+            cross_unit_hunks.append(hunk.name)
+    ordered_units = sorted(units)
+    return {
+        "nor_unit_size": unit_size,
+        "nor_units_touched": len(ordered_units),
+        "nor_unit_indices": ordered_units,
+        "cross_unit_hunks": cross_unit_hunks,
+    }
+
+
 def _build_output(
     source_format: str,
     base_size: int,
@@ -179,8 +205,10 @@ def _build_output(
     *,
     base_sha256: str | None = None,
     expected_out_sha256: str | None = None,
+    nor_unit_size: int = Z502_NOR_UNIT_SIZE,
 ) -> tuple[dict[str, object], dict[str, object]]:
     ordered = validate_hunks(hunks, base_size)
+    nor_stats = compute_nor_unit_footprint(ordered, unit_size=nor_unit_size)
     patch_map: dict[str, object] = {"base_size": base_size}
     if base_sha256 is not None:
         patch_map["base_sha256"] = base_sha256
@@ -198,6 +226,7 @@ def _build_output(
         "max_end": f"0x{ordered[-1].end:x}",
         "base_sha256": base_sha256,
         "expected_out_sha256": expected_out_sha256,
+        **nor_stats,
     }
     return patch_map, summary
 
@@ -567,6 +596,20 @@ def format_summary(summary: dict[str, object]) -> str:
         f"patch_bytes: {summary['total_patch_bytes']:,} B (changed: {summary['bytes_changed']:,} B)",
         f"span: {summary['min_offset']}..{summary['max_end']}",
     ]
+    if "nor_units_touched" in summary and "nor_unit_size" in summary:
+        unit_size = int(summary["nor_unit_size"])  # type: ignore[arg-type]
+        unit_kib = unit_size // 1024 if unit_size % 1024 == 0 else unit_size
+        unit_label = f"{unit_kib} KiB" if unit_size % 1024 == 0 else f"{unit_size} B"
+        indices = summary.get("nor_unit_indices")
+        idx_preview = ""
+        if isinstance(indices, list) and indices:
+            shown = [f"0x{int(u) * unit_size:x}" for u in indices[:8]]
+            suffix = ", ..." if len(indices) > 8 else ""
+            idx_preview = f" [{', '.join(shown)}{suffix}]"
+        lines.append(f"nor_units: {summary['nor_units_touched']} x {unit_label}{idx_preview}")
+        cross = summary.get("cross_unit_hunks")
+        if isinstance(cross, list) and cross:
+            lines.append(f"cross_unit_hunks: {len(cross)} ({', '.join(str(x) for x in cross[:5])})")
     if summary.get("base_sha256"):
         lines.append(f"base_sha256: {summary['base_sha256']}")
     if summary.get("expected_out_sha256"):
@@ -608,10 +651,23 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print conversion summary to stdout",
     )
+    parser.add_argument(
+        "--nor-unit-size",
+        type=parse_cli_size,
+        default=Z502_NOR_UNIT_SIZE,
+        help="NOR erase unit size in bytes for footprint reporting (default: 65536 / 64 KiB)",
+    )
+    parser.add_argument(
+        "--max-nor-units",
+        type=int,
+        help="fail if touched NOR erase units exceed this budget (e.g. SAPHIST2/wear gate)",
+    )
     args = parser.parse_args(argv)
 
     if args.output is None and not args.summary:
         parser.error("--output is required unless --summary is set")
+    if args.max_nor_units is not None and args.max_nor_units <= 0:
+        parser.error("--max-nor-units must be positive")
 
     protected: list[Path] = [args.input]
     if args.base is not None:
@@ -628,6 +684,24 @@ def main(argv: list[str] | None = None) -> int:
             base_size=args.base_size,
             eg_config=args.eg_config,
         )
+        if args.nor_unit_size != Z502_NOR_UNIT_SIZE:
+            raw_hunks = [
+                PatchHunk(
+                    name=str(item["name"]),
+                    offset=int(str(item["offset"]), 16),
+                    expect=bytes.fromhex(str(item["expect_hex"])),
+                    write=bytes.fromhex(str(item["write_hex"])),
+                )
+                for item in patch_map["hunks"]  # type: ignore[index]
+            ]
+            summary.update(compute_nor_unit_footprint(raw_hunks, unit_size=args.nor_unit_size))
+        if args.max_nor_units is not None:
+            touched = int(summary["nor_units_touched"])  # type: ignore[arg-type]
+            if touched > args.max_nor_units:
+                raise ValueError(
+                    f"NOR erase unit budget exceeded: touches {touched} units "
+                    f"(limit: {args.max_nor_units}, unit_size={summary['nor_unit_size']} B)"
+                )
         if args.output is not None:
             atomic_write_json(args.output, patch_map, tuple(protected))
         if args.summary:
