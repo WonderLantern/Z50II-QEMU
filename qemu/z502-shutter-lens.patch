@@ -1,0 +1,472 @@
+diff --git a/hw/arm/nikon-z63-lens.h b/hw/arm/nikon-z63-lens.h
+index 0577393..c0ffd99 100644
+--- a/hw/arm/nikon-z63-lens.h
++++ b/hw/arm/nikon-z63-lens.h
+@@ -155,12 +155,24 @@ static const Z63LensReply z63_lens_replies[] = {
+ 
+ #define Z63_LENS_USER_MAX   32      /* lens-replies= entries */
+ 
++typedef enum Z502LensTraceEvent {
++    Z502_LENS_TRACE_POWER,
++    Z502_LENS_TRACE_REQ,
++    Z502_LENS_TRACE_TX,
++    Z502_LENS_TRACE_CLOCK,
++    Z502_LENS_TRACE_EVENTS,
++} Z502LensTraceEvent;
++
+ typedef struct Z63Lens {
+     ZfLensProfile zf_profile;
+     uint64_t profile_frames;
+     Z63LensReply user[Z63_LENS_USER_MAX];   /* lens-replies=, first */
+     unsigned n_user;
+     Z63Sio *sio;
++    unsigned sio_instance;
++    bool z502_trace;
++    /* One line per event and state, so TX cannot crowd out power or REQ. */
++    bool z502_trace_seen[Z502_LENS_TRACE_EVENTS][2];
+     Z63ExtInt *extint;
+     Z63Stm32 *mcu;                  /* NULL: always on the mount, powered */
+     bool enabled;
+@@ -181,11 +193,43 @@ typedef struct Z63Lens {
+ 
+ static bool z63_lens_present(Z63Lens *l)
+ {
++    if (l->mcu && l->mcu->z502) {
++        return z502_lens_present(
++            z63_stm32_gpio_idr(&l->mcu->gpio[Z502_LENS_DETECT_PORT]));
++    }
+     return !l->mcu || !(z63_stm32_gpio_idr(&l->mcu->gpio[6]) & 1);  /* PG0 */
+ }
+ 
++static void z502_lens_trace(Z63Lens *l, Z502LensTraceEvent event, bool state)
++{
++    static const char *const names[Z502_LENS_TRACE_EVENTS] = {
++        [Z502_LENS_TRACE_POWER] = "power",
++        [Z502_LENS_TRACE_REQ] = "req",
++        [Z502_LENS_TRACE_TX] = "sio-tx",
++        [Z502_LENS_TRACE_CLOCK] = "sio-clock",
++    };
++
++    if (!l->z502_trace || l->z502_trace_seen[event][state]) {
++        return;
++    }
++    l->z502_trace_seen[event][state] = true;
++    error_report("Z502_LENS_TRACE: virtual_ns=%" PRId64
++                 " event=%s sio=%u present=%d powered=%d req=%d awake=%d"
++                 " tx_queued=%u",
++                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), names[event],
++                 l->sio_instance, z63_lens_present(l), l->powered, l->req,
++                 l->awake, l->sio->pio[l->sio_instance].tx_queued);
++}
++
+ static bool z63_lens_power_on(Z63Lens *l)
+ {
++    if (l->mcu && l->mcu->z502) {
++        const Z63Stm32Gpio *a = &l->mcu->gpio[Z502_LENS_POWER_PORT_A];
++        const Z63Stm32Gpio *b = &l->mcu->gpio[Z502_LENS_POWER_PORT_B];
++
++        return z502_lens_power_on(a->moder, a->odr,
++                                  b->moder, b->odr);
++    }
+     return !l->mcu || (l->mcu->gpio[1].odr & 1) ||       /* PB0 */
+            (l->mcu->gpio[0].odr & (1u << 9));            /* PA9 */
+ }
+@@ -238,9 +282,15 @@ static void z63_lens_power(Z63Lens *l)
+         if (!on) {
+             z63_lens_reset(l);
+         }
++        z502_lens_trace(l, Z502_LENS_TRACE_POWER, on);
+     }
+ }
+ 
++static void z502_lens_update(void *opaque)
++{
++    z63_lens_power(opaque);
++}
++
+ /* The body changed pin 58's bank-2 bit. */
+ static void z63_lens_request(Z63Lens *l, bool req)
+ {
+@@ -249,6 +299,7 @@ static void z63_lens_request(Z63Lens *l, bool req)
+     }
+     l->req = req;
+     z63_lens_power(l);
++    z502_lens_trace(l, Z502_LENS_TRACE_REQ, req);
+     if (l->named < 16) {
+         l->named++;
+         error_report("Z63_LENS: request %s (lens %s)", req ? "on" : "off",
+@@ -353,6 +404,7 @@ static uint16_t z63_lens_word(void *opaque, unsigned inst, uint16_t word)
+     uint8_t lo, hi;
+     uint16_t back = 0;
+ 
++    z502_lens_trace(l, Z502_LENS_TRACE_CLOCK, l->powered);
+     if (!l->awake) {
+         return 0;                   /* nobody listening */
+     }
+@@ -409,7 +461,8 @@ static void z63_lens_word_tick(void *opaque)
+     Z63Lens *l = opaque;
+ 
+     for (unsigned i = 0; i < Z63_LENS_BLOCK_MAX &&
+-         z63_sio_clock(l->sio, Z63_LENS_SIO, Z63_SIO_FIFO, z63_lens_word, l);
++         z63_sio_clock(l->sio, l->sio_instance, Z63_SIO_FIFO,
++                       z63_lens_word, l);
+          i++) {
+     }
+ }
+@@ -418,6 +471,7 @@ static void z63_lens_kick(void *opaque, unsigned inst)
+ {
+     Z63Lens *l = opaque;
+ 
++    z502_lens_trace(l, Z502_LENS_TRACE_TX, l->powered);
+     if (!timer_pending(l->word_timer)) {
+         timer_mod(l->word_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                   (int64_t)l->sio->pio[inst].tx_queued * Z63_LENS_WORD_NS);
+@@ -476,23 +530,30 @@ static uint16_t z63_lens_rdy_word(Z63Lens *l, uint16_t value)
+ }
+ 
+ static void z63_lens_init(Z63Lens *l, Z63Sio *sio, Z63ExtInt *extint,
+-                          Z63Stm32 *mcu)
++                          Z63Stm32 *mcu, unsigned sio_instance)
+ {
+     l->sio = sio;
++    l->sio_instance = sio_instance;
+     l->extint = extint;
+     l->mcu = mcu;
++    l->z502_trace = mcu && mcu->z502 &&
++                    g_strcmp0(g_getenv("Z502_LENS_TRACE"), "1") == 0;
+     l->enabled = true;
+     l->word_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, z63_lens_word_tick, l);
+     l->rdy_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, z63_lens_rdy_tick, l);
+-    sio->kick[Z63_LENS_SIO] = z63_lens_kick;
+-    sio->kick_opaque[Z63_LENS_SIO] = l;
++    sio->kick[sio_instance] = z63_lens_kick;
++    sio->kick_opaque[sio_instance] = l;
+     l->rdy = false;
+     z63_lens_set_rdy(l, true);
++    if (mcu && mcu->z502) {
++        mcu->z502_lens_update = z502_lens_update;
++        mcu->z502_lens_opaque = l;
++    }
+     z63_lens_power(l);
+     error_report("Z63_LENS: a synthetic lens on serial instance %u, ready on "
+                  "EXT_INT_%u, request on GPIO port 4 bit %u -- declared "
+                  "replies, see nikon-z63-lens.h (-machine lens=on)",
+-                 Z63_LENS_SIO, Z63_LENS_RDY_LINE, Z63_LENS_REQ_BIT);
++                 sio_instance, Z63_LENS_RDY_LINE, Z63_LENS_REQ_BIT);
+ }
+ 
+ #endif /* HW_ARM_NIKON_Z63_LENS_H */
+diff --git a/hw/arm/nikon-z63-stm32.h b/hw/arm/nikon-z63-stm32.h
+index faf4cdb..c7ad117 100644
+--- a/hw/arm/nikon-z63-stm32.h
++++ b/hw/arm/nikon-z63-stm32.h
+@@ -126,6 +126,7 @@ typedef struct Z63Stm32Spi {
+ #include "hw/arm/nikon-zf-clock.h"
+ #include "hw/arm/nikon-zf-matrix.h"
+ #include "hw/arm/nikon-z502-matrix.h"
++#include "hw/arm/nikon-z502-shutter-lens.h"
+ 
+ struct Z63Stm32 {
+     bool z502; /* Z50II: 0058 clock and local SYSRESETREQ */
+@@ -162,6 +163,8 @@ struct Z63Stm32 {
+      * know what that is either. */
+     void (*pin_out)(void *opaque, unsigned port, unsigned pin, bool level);
+     void *pin_out_opaque;
++    void (*z502_lens_update)(void *opaque);
++    void *z502_lens_opaque;
+ 
+     uint32_t rcc[0x98 / 4];
+     uint32_t pwr_cr, pwr_csr;
+@@ -183,6 +186,9 @@ struct Z63Stm32 {
+         int64_t last_tick_ns;           /* Zf virtual clock accounting */
+         uint64_t steps;
+         unsigned named;
++        bool trace_enabled;
++        unsigned trace_count;
++        int64_t trace_next_ns;
+     } shutter;
+     MemoryRegion syscfg_mr;
+     uint32_t syscfg[0x30 / 4];          /* MEMRMP PMC EXTICR1-4 .. CMPCR, +0x24.. */
+@@ -894,6 +900,15 @@ static uint64_t z63_stm32_gpio_read(void *opaque, hwaddr off, unsigned size)
+     return 0;
+ }
+ 
++static void z502_stm32_lens_update(Z63Stm32Gpio *g)
++{
++    Z63Stm32 *m = g->mcu;
++
++    if (m->z502_lens_update && z502_lens_power_port(g->port)) {
++        m->z502_lens_update(m->z502_lens_opaque);
++    }
++}
++
+ static void z63_stm32_gpio_set_odr(Z63Stm32Gpio *g, uint32_t odr)
+ {
+     odr &= 0xffff;
+@@ -927,7 +942,10 @@ static void z63_stm32_gpio_set_odr(Z63Stm32Gpio *g, uint32_t odr)
+             }
+         }
+     }
+-    g->odr = odr;
++    if (g->odr != odr) {
++        g->odr = odr;
++        z502_stm32_lens_update(g);
++    }
+ }
+ 
+ static void z63_stm32_gpio_write(void *opaque, hwaddr off, uint64_t value,
+@@ -937,7 +955,12 @@ static void z63_stm32_gpio_write(void *opaque, hwaddr off, uint64_t value,
+ 
+     if (size == 4) {
+         switch (off) {
+-        case 0x00: g->moder = value; return;
++        case 0x00:
++            if (g->moder != value) {
++                g->moder = value;
++                z502_stm32_lens_update(g);
++            }
++            return;
+         case 0x04: g->otyper = value & 0xffff; return;
+         case 0x08: g->ospeedr = value; return;
+         case 0x0c: g->pupdr = value; return;
+@@ -2598,6 +2621,9 @@ static void z63_stm32_reset(void *opaque)
+     for (unsigned i = 0; i < Z63_STM32_GPIO_PORTS; i++) {
+         z63_stm32_gpio_reset(&m->gpio[i]);
+     }
++    if (m->z502_lens_update) {
++        m->z502_lens_update(m->z502_lens_opaque);
++    }
+     for (unsigned i = 0; i < 3; i++) {
+         z63_stm32_i2c_reset(&m->i2c[i]);
+     }
+@@ -2889,6 +2915,23 @@ static void z63_stm32_shutter_pins(Z63Stm32 *m, bool edges)
+ {
+     Z63Stm32Gpio *c = &m->gpio[2];
+ 
++    if (m->z502) {
++        for (unsigned b = 0; b < ARRAY_SIZE(z502_shutter_feedback); b++) {
++            unsigned pin = z502_shutter_feedback[b].pin;
++            bool level = (z502_shutter_pins[m->shutter.pos] >> b) & 1;
++
++            if (edges && ((c->level >> pin) & 1) == level) {
++                continue;
++            }
++            z63_stm32_gpio_drive(c, pin, level);
++            if (edges) {
++                stm32f2xx_timer_input(&m->tim[1], z502_shutter_feedback[b].ti,
++                                      level); /* TIM3 */
++            }
++        }
++        return;
++    }
++
+     for (unsigned b = 0; b < 2; b++) {
+         bool level = (z63_shutter_pins[m->shutter.pos] >> b) & 1;
+ 
+@@ -2902,12 +2945,53 @@ static void z63_stm32_shutter_pins(Z63Stm32 *m, bool edges)
+     }
+ }
+ 
++static void z502_stm32_shutter_trace(Z63Stm32 *m, int64_t now)
++{
++    const STM32F2XXTimerState *tim2 = &m->tim[0], *tim3 = &m->tim[1];
++    const Z63Stm32Gpio *b = &m->gpio[1], *c = &m->gpio[2];
++    uint16_t idr;
++
++    if (m->shutter.trace_count >= Z502_SHUTTER_TRACE_LIMIT ||
++        now < m->shutter.trace_next_ns) {
++        return;
++    }
++
++    m->shutter.trace_count++;
++    m->shutter.trace_next_ns = now + NANOSECONDS_PER_SECOND;
++    idr = z63_stm32_gpio_idr(&m->gpio[2]);
++    error_report("Z502_SHUTTER_TRACE: virtual_ns=%" PRId64
++                 " PB11_mode=%u PB11_odr=%u PC1_mode=%u PC1_odr=%u"
++                 " TIM2_cr1=0x%x TIM2_ccmr1=0x%x TIM2_ccer=0x%x TIM2_ccr2=%u"
++                 " TIM3_cr1=0x%x TIM3_ccmr1=0x%x TIM3_ccer=0x%x TIM3_ccr2=%u"
++                 " PC6_idr=%u PC7_idr=%u",
++                 now, (b->moder >> 22) & 3u, (b->odr >> 11) & 1u,
++                 (c->moder >> 2) & 3u, (c->odr >> 1) & 1u,
++                 tim2->tim_cr1, tim2->tim_ccmr1, tim2->tim_ccer, tim2->tim_ccr2,
++                 tim3->tim_cr1, tim3->tim_ccmr1, tim3->tim_ccer, tim3->tim_ccr2,
++                 (idr >> 6) & 1u, (idr >> 7) & 1u);
++}
++
++static int z502_stm32_shutter_direction(Z63Stm32 *m)
++{
++    const STM32F2XXTimerState *tim2 = &m->tim[0];
++    const STM32F2XXTimerState *tim3 = &m->tim[1];
++    const Z63Stm32Gpio *b = &m->gpio[1], *c = &m->gpio[2];
++
++    return z502_shutter_direction(
++        z502_shutter_power(b->moder, b->odr, c->moder, c->odr),
++        z502_shutter_pwm(tim2->tim_cr1, tim2->tim_ccer, tim2->tim_ccmr1,
++                         tim2->tim_ccr2),
++        z502_shutter_pwm(tim3->tim_cr1, tim3->tim_ccer, tim3->tim_ccmr1,
++                         tim3->tim_ccr2));
++}
++
+ static void z63_stm32_shutter_tick(void *opaque)
+ {
+     Z63Stm32 *m = opaque;
+     STM32F2XXTimerState *pwm = &m->tim[0];             /* TIM2 */
+     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+-    int64_t elapsed = m->zf_clocks && m->shutter.last_tick_ns ?
++    bool timed = m->z502 || m->zf_clocks;
++    int64_t elapsed = timed && m->shutter.last_tick_ns ?
+         MAX(INT64_C(0), now - m->shutter.last_tick_ns) : Z63_SHUTTER_TICK_NS;
+     m->shutter.last_tick_ns = now;
+     /* Own Zf 803650c/8036524 use descriptor +28: PD0.
+@@ -2915,45 +2999,64 @@ static void z63_stm32_shutter_tick(void *opaque)
+     bool run = (m->zf_clocks ? (m->gpio[3].odr & 1u) :
+                 (m->gpio[0].odr & (1u << 11))) &&
+                (pwm->tim_cr1 & TIM_CR1_CEN);
+-    int dir = !run ? 0 :
++    int dir = m->z502 ? z502_stm32_shutter_direction(m) : !run ? 0 :
+               (pwm->tim_ccer & 0x001) && pwm->tim_ccr1 && !pwm->tim_ccr3 ? 1 :
+               (pwm->tim_ccer & 0x100) && pwm->tim_ccr3 && !pwm->tim_ccr1 ? -1 :
+               0;
+ 
++    if (m->shutter.trace_enabled) {
++        z502_stm32_shutter_trace(m, now);
++    }
++
+     if (dir != m->shutter.dir) {
+         m->shutter.dir = dir;
+         m->shutter.driven_ns = 0;
+         elapsed = 0; /* The new drive was first observed at this tick. */
+         if (m->shutter.named < Z63_SHUTTER_NAMED) {
+             m->shutter.named++;
+-            error_report("Z63_SHUTTER: motor %s at position %u (TIM2 CCR1 "
+-                         "%u, CCR3 %u)", dir > 0 ? "forward" :
+-                         dir < 0 ? "reverse" : "stopped", m->shutter.pos,
+-                         pwm->tim_ccr1, pwm->tim_ccr3);
++            const char *motion = dir > 0 ? "forward" :
++                                 dir < 0 ? "reverse" : "stopped";
++
++            if (m->z502) {
++                error_report("Z502_SHUTTER: motor %s at position %u "
++                             "(TIM2 CCR2 %u, TIM3 CCR2 %u)", motion,
++                             m->shutter.pos, pwm->tim_ccr2, m->tim[1].tim_ccr2);
++            } else {
++                error_report("Z63_SHUTTER: motor %s at position %u (TIM2 CCR1 "
++                             "%u, CCR3 %u)", motion, m->shutter.pos,
++                             pwm->tim_ccr1, pwm->tim_ccr3);
++            }
+         }
+     }
+-    if (dir && (!m->z502 || (m->tim[1].tim_dier & 0x06))) {
++    if (dir) {
+         /* A late 500us callback must not stretch 10ms travel by its
+          * host scheduling delay. Preserve remainder; deliver at most one
+          * sensor edge per callback so the MCU can service each capture. */
+-        m->shutter.driven_ns += m->zf_clocks ? elapsed : Z63_SHUTTER_TICK_NS;
++        m->shutter.driven_ns += timed ? elapsed : Z63_SHUTTER_TICK_NS;
+         if (m->shutter.driven_ns >= Z63_SHUTTER_STEP_NS) {
+-            m->shutter.driven_ns = m->zf_clocks ?
++            m->shutter.driven_ns = timed ?
+                 m->shutter.driven_ns - Z63_SHUTTER_STEP_NS : 0;
+-            m->shutter.pos = (m->shutter.pos + dir) & 3;
++            m->shutter.pos = m->z502 ? z502_shutter_next(m->shutter.pos, dir) :
++                             (m->shutter.pos + dir) & 3;
+             m->shutter.steps++;
+             z63_stm32_shutter_pins(m, true);
+             if (m->shutter.named < Z63_SHUTTER_NAMED) {
+                 m->shutter.named++;
+-                error_report("Z63_SHUTTER: position %u (PC6 %u, PC7 %u), "
+-                             "step %" PRIu64, m->shutter.pos,
+-                             z63_shutter_pins[m->shutter.pos] & 1,
+-                             z63_shutter_pins[m->shutter.pos] >> 1,
+-                             m->shutter.steps);
++                if (m->z502) {
++                    error_report("Z502_SHUTTER: position %u (PC6 %u, PC7 %u), "
++                                 "step %" PRIu64, m->shutter.pos,
++                                 z502_shutter_pins[m->shutter.pos] & 1,
++                                 z502_shutter_pins[m->shutter.pos] >> 1,
++                                 m->shutter.steps);
++                } else {
++                    error_report("Z63_SHUTTER: position %u (PC6 %u, PC7 %u), "
++                                 "step %" PRIu64, m->shutter.pos,
++                                 z63_shutter_pins[m->shutter.pos] & 1,
++                                 z63_shutter_pins[m->shutter.pos] >> 1,
++                                 m->shutter.steps);
++                }
+             }
+         }
+-    } else if (m->z502) {
+-        m->shutter.driven_ns = 0;
+     }
+     timer_mod(m->shutter.timer,
+               qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + Z63_SHUTTER_TICK_NS);
+@@ -3221,7 +3324,14 @@ static void z63_stm32_init(Z63Stm32 *m, Object *owner, const char *image,
+ 
+     /* The shutter keeps its position through an MCU reset; it is a
+      * mechanism, not a register. */
+-    m->shutter.pos = Z63_SHUTTER_START;
++    if (m->z502) {
++        m->shutter.trace_enabled =
++            g_strcmp0(g_getenv("Z502_SHUTTER_TRACE"), "1") == 0;
++        /* Released mount contact, even with a partial mcu-pins override. */
++        z63_stm32_gpio_drive(&m->gpio[Z502_LENS_DETECT_PORT],
++                            Z502_LENS_DETECT_PIN, true);
++    }
++    m->shutter.pos = m->z502 ? Z502_SHUTTER_START : Z63_SHUTTER_START;
+     z63_stm32_shutter_pins(m, false);
+     m->shutter.timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                     z63_stm32_shutter_tick, m);
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+index e0305e8..c5d2b82 100644
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -2211,8 +2211,9 @@ static void z63_wires_pin_out(void *opaque, unsigned port, unsigned pin,
+                pin == Z63_TOPLCD_START_PIN) {
+         z63_toplcd_start(&s->toplcd, level);
+     }
+-    /* The lens's power paths A (PB0) and B (PA9), nikon-z63-lens.h. */
+-    if ((port == 1 && pin == 0) || (port == 0 && pin == 9)) {
++    /* Z50II lens rails are evaluated after GPIO register updates. */
++    if (!s->real_mcu.z502 &&
++        ((port == 1 && pin == 0) || (port == 0 && pin == 9))) {
+         z63_lens_power(&s->lens);
+     }
+     if (!s->wires_parsed) {
+@@ -5282,20 +5283,23 @@ static void z63_init(MachineState *machine)
+     }
+     z63_audio_init(&s->audio, &s->sio, s->audio_codec);
+     z63_sio_sinks(&s->sio, s->sio_sink);
+-    /* A synthetic lens on serial instance 3 and pins 41/58, powered and
+-     * detected through the real MCU when there is one (nikon-z63-lens.h). */
++    /* The lens uses pins 41/58 and the RTOS lens bus (SIO 3). */
+     if (s->lens_on) {
++        unsigned lens_sio = s->real_mcu.z502 ?
++                            Z502_LENS_SIO : Z63_LENS_SIO;
++
+-        if (object_dynamic_cast(OBJECT(s), MACHINE_TYPE_NAME("nikon-zf")) &&
++        if ((is_zf || s->is_z502) &&
+             !s->lens.zf_profile.enabled) {
+             s->lens.zf_profile = (ZfLensProfile) { true, 50, 100 };
+         }
+-        if (s->sio.kick[Z63_LENS_SIO]) {
++        if (s->sio.kick[lens_sio]) {
+             error_report("lens=on: serial instance %u already has a peer",
+-                         Z63_LENS_SIO);
++                         lens_sio);
+             exit(1);
+         }
+         z63_lens_init(&s->lens, &s->sio, &s->extint,
+-                      s->real_mcu_built ? &s->real_mcu : NULL);
++                      s->real_mcu_built ? &s->real_mcu : NULL,
++                      lens_sio);
+         if (s->lens_replies) {
+             z63_lens_set_replies(&s->lens, s->lens_replies, &error_fatal);
+         }
+@@ -7401,7 +7405,7 @@ static void z63_prop_set_mcu_pins(Object *obj, const char *value, Error **errp)
+         /* GPIO reads already expose PG1/PG13 on MAIN port3 bits4/5.
+          * Notify their existing EXT_INT lines just as mcu-keys does. */
+         z63_release_contacts(s);
+-        z63_lens_power(&s->lens);       /* G0: the lens on or off the mount */
++        z63_lens_power(&s->lens);       /* PG0: mount contact. */
+     }
+ }
+ 

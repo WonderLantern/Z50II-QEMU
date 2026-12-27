@@ -1,0 +1,32 @@
+# Local private data, firmware, NOR dumps, keys, card images, and build caches
+.local/
+build/
+.cache/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Never commit firmware, flash dumps, disk images, or keys
+*.bi
+*.bin
+*.img
+*.raw
+*.qcow2
+*.key
+*.zplugin
+*.zplugin.dryrun
+*.NEF
+*.nef
+*.JPG
+*.jpg
+*.dng
+*.ppm
+*.log
+*.sock
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp

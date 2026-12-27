@@ -1,0 +1,75 @@
+{
+  "schema": "z502-c103-firmware-identity/1",
+  "camera": "Nikon Z50II",
+  "firmware_version": "C1.03 (Ver.01.03.d0)",
+  "soc": "EXPEED 7 (4x Cortex-A53 + STM32F4 Cortex-M4 body MCU)",
+  "sensor": {
+    "format": "DX",
+    "active_width": 5600,
+    "active_height": 3728,
+    "bit_depth": 14,
+    "cfa": "RGGB"
+  },
+  "memory_map": {
+    "eg_xip_base": "0x40160000",
+    "nor_total_bytes": 134217728,
+    "nor_unit_bytes": 65536,
+    "nor_jedec_id": "c8:68:1b",
+    "loader_nor_offset": "0x00000000",
+    "loader_length": 1441792,
+    "eg_nor_offset": "0x00160000",
+    "eg_length": 80017781,
+    "snor_user_nor_offset": "0x05980000",
+    "snor_user_length": 40370176,
+    "sd_main_base": "0x17820000",
+    "sd_second_front_base": "0x17828000",
+    "sd_second_base": "0x17828200"
+  },
+  "fixed_modules": {
+    "eg": {
+      "filename": "eg2295_0103d0.bi",
+      "size": 80017781,
+      "sha256": "824b1cfbaca58e29351bf997eb385bc04eb84da8006074968dff5764dd7ef7a8",
+      "role": "EXPEED 7 main RTOS firmware (linked at 0x40160000)"
+    },
+    "li": {
+      "filename": "li2295_0103d0.bi",
+      "size": 27379712,
+      "sha256": "6ed5d8ceb398290c82b41528f4f2cf670330cb72ded000d8f61aaedf963f5643",
+      "role": "Linux kernel + DTB + initramfs for CPU3 / NAND"
+    },
+    "ex": {
+      "filename": "ex2295_010300.bi",
+      "size": 524288,
+      "sha256": "ade9b1316bc024897197f2bcd69b83815939065b8aafe15acb988d5a671e048a",
+      "role": "Body MCU STM32F4 Cortex-M4 flash image (SP=0x20000c08, Reset=0x080002b5)"
+    },
+    "tpt": {
+      "filename": "_tpt01_0090.bin",
+      "size": 45032,
+      "sha256": "53def27a1c137a4d0bd2f2e7e334cb028244001895c59ce9d923c8910eaeef85",
+      "role": "Auxiliary package table component"
+    },
+    "loader": {
+      "filename": "loader_0x40000000-0x40160000.bin",
+      "size": 1441792,
+      "sha256": "f44b1382f3cabe6e69e1fda33dd24d3fde6503e514f75d25bed8b069181e0b13",
+      "role": "Serial NOR loader band [0x0..0x160000), byte-identical across C1.02 and C1.03"
+    },
+    "bootrom": {
+      "filename": "bootrom_2M.bin",
+      "size": 2097152,
+      "sha256": "52d7a6bd660079ed3913f1e475592e541a76db260b1dca519bef691e541dc74c",
+      "role": "SoC BootROM 2 MiB readback at 0x08000000 (optional when booting via loader)"
+    }
+  },
+  "private_unit_images": {
+    "snor_user": {
+      "expected_size": 40370176,
+      "hex_size": "0x2680000",
+      "nor_offset": "0x05980000",
+      "commit_allowed": false,
+      "notes": "Per-unit calibration, AF/shutter tables, settings, and logs. Never commit or publish SHA-256 of unit-specific bytes."
+    }
+  }
+}

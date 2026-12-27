@@ -1,0 +1,9 @@
+# M4-8i · Qwen4 GSQ 交付回执
+
+- 分支 m4/power-hold-all-0x2a-holders（worktree ../z502-c103-m4-8i，基线 main d903117）· 纯静态 2.24 s < 3 s，84/84 CHECK ALL PASS（.local/m4-8i/batch_m4_8i.py → batch_m4_8i.out）· 未改 qemu/、tools/、tests/、project/roadmap.json
+- (a) 全图 BL/B→0x40c00370 共 146 点，w0 逐点正向跟踪（24 指令窗）：**唯一 w0==0x2a = 0x40c08200** —— 属电源初始化 0x40c081d4（开 0x25→0xA02C38430、开 0x2a→**唯一持有者 0xA02C38438**@0x40c08218 str、注册 {mode=1,0x40C08270} 至 0x25、0x40c16554(0x25,1)）；0x40c001f4 直开无 w0==0x2a；姊妹 getter 0x40c003a4（表2 [0x2a]=0x1c3）无调用者；0x40c00370=恒等表 0x448C006C（[0x2a]=0x2a；boot 0x40d6b990→0x40c00358 写 0x448C006C）；pin 表 idx42 entry @0x449B7270={0x2a,port3,bit11} 唯一、无内嵌 u64 引用；init 链 0x40c081d4←0x40c052e8∈0x40c052b4←0x40d6c870
+- (b) 0x40c161a4 共 203 点（BL185/B18，wzr126，复现 M4-8e/8h）：**w1==0 且传 0x2a 句柄的唯一调用点 = 0x40c083d8**（ldr x0,[0xA02C38438]），所属函数 = **紧急状态机 0x40c08270**；持有者全图唯一读点；0x40c08270 无直接调用者，仅 0x40c08254 注册回调（fn 构造唯一 @0x40c08234）
+- 编排者 = **0x40c08270 drop 路径 0x40c08388→0x40c083dc**：[0xA02C38440]=1→0x40c05314(2)→[0xA02C0D344]=1→0x40c08dcc（自旋锁 0xA02C3856C、[0xA02C38568]=1；QEMU 观测：存 NOR +0x5980000）→0x40c08a58(1,1,cnt,0)→0x40c01548→PIC 蹦床（0x9C1FB8330+0x40C0154C=0xA02BB987C）→RAMDMP 0x40c07bc0→存 +0x5a00000→0x40c161a4(0x2a,0)→pc=0x40c161e0 拉低→b .
+- 触发条件：每次 EXT_INT_6 派发 pin 0x25 bit6==1（0x40c082c4 cmp w19,#1）+ 异常标志 bit0==0（0x40c082d0 tbnz，[0xA02C0C6E2]）+ 计数 [0xA02C38448] 连续达 10（0x40c0837c cmp w9,#0xa），每步须落 cntpct/24−last−0x79E≤0x96 去抖窗（超限 0x40c083e0 清零）；非待机 c3 / 非看门狗 / 非电压比较
+- 判定：**M4-8i「必然存在另一处 open(0x2a)/另一持有者」假设被静态证伪** —— 唯一开启点/唯一持有者/唯一消费者；「EXT_INT_6 不可达」仅对 extint level[] 数组（复位 0）成立，但派发 stub 0x40C168C0 采样 GPIO 寄存器 0x0D15100C（bit6 复位值=1，M4-8h 实测）→ 派发链持续活动 → 首拍后约 16 s 误断电；待机直写路径 pc=0x401952f0≠0x40c161e0 排除
+- 修复建议：模型复位保持 EXT_INT_6 / 0x0D15100C bit6 为低；新增断言 emergency-drop 的专项测试

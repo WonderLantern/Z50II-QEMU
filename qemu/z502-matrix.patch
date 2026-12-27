@@ -1,0 +1,152 @@
+diff --git a/hw/arm/nikon-z63-mcukeys.h b/hw/arm/nikon-z63-mcukeys.h
+--- a/hw/arm/nikon-z63-mcukeys.h
++++ b/hw/arm/nikon-z63-mcukeys.h
+@@ -451,6 +451,10 @@
+     Z63Stm32Gpio *g = &m->gpio[6];      /* port G */
+     uint16_t closed = g->driven & ~g->level;
+ 
++    if (m->z502) {
++        closed |= z502_direct_contacts(m->z502_held_keys, 6);
++    }
++
+     return (((closed >> 1) & 1) << Z63_RELEASE_HALF_BIT) |
+            (((closed >> 13) & 1) << Z63_RELEASE_FULL_BIT);
+ }
+diff --git a/hw/arm/nikon-z63-stm32.h b/hw/arm/nikon-z63-stm32.h
+--- a/hw/arm/nikon-z63-stm32.h
++++ b/hw/arm/nikon-z63-stm32.h
+@@ -125,9 +125,11 @@
+ 
+ #include "hw/arm/nikon-zf-clock.h"
+ #include "hw/arm/nikon-zf-matrix.h"
++#include "hw/arm/nikon-z502-matrix.h"
+ 
+ struct Z63Stm32 {
+     bool z502; /* Z50II: 0058 clock and local SYSRESETREQ */
++    uint32_t z502_held_keys;
+     bool zf_clocks; /* Zf oscillator/RCC contract; other boards unchanged */
+     bool zf_menu_pressed; /* one virtual matrix contact, open by default */
+     unsigned zf_mode_lever; /* mode-lever line: 0 idle, 1 col0, 2 col4 */
+@@ -728,6 +730,8 @@
+ static uint16_t z63_stm32_gpio_idr(Z63Stm32Gpio *g)
+ {
+     uint16_t v = 0;
++    uint16_t z502_low = g->mcu->z502 && g->mcu->z502_held_keys ?
++        z502_gpio_contacts(g->mcu->z502_held_keys, g->port, g->moder, g->odr) : 0;
+ 
+     for (unsigned pin = 0; pin < 16; pin++) {
+         unsigned mode = (g->moder >> (2 * pin)) & 3;
+@@ -736,6 +740,8 @@
+ 
+         if (mode == 1) {
+             level = g->odr & (1u << pin);           /* output: reads back */
++        } else if (z502_low & (1u << pin)) {
++            level = false;
+         } else if (g->mcu->zf_clocks &&
+                    (zf_menu_contact_low(g->mcu->zf_menu_pressed, g->port,
+                                         pin, g->moder, g->odr) ||
+@@ -759,21 +765,47 @@
+     return v;
+ }
+ 
+-/* Drive an input from outside (a switch, a peer's handshake line). An
+- * input whose level changes reaches EXTI through SYSCFG's routing, as on
+- * the part. */
+-static void z63_stm32_gpio_drive(Z63Stm32Gpio *g, unsigned pin, bool level)
+-{
+-    uint16_t before = z63_stm32_gpio_idr(g);
+-    uint16_t after;
+-
+-    g->driven |= 1u << pin;
+-    g->level = (g->level & ~(1u << pin)) | (level << pin);
+-    after = z63_stm32_gpio_idr(g);
++/* Input transitions reach EXTI through SYSCFG's routing. */
++static void z63_stm32_gpio_notify(Z63Stm32Gpio *g, unsigned pin,
++                                  uint16_t before, uint16_t after, bool level)
++{
+     if (((before ^ after) >> pin) & 1 &&
+         ((g->mcu->syscfg[(0x08 + 4 * (pin / 4)) / 4] >> (4 * (pin % 4))) & 0xf)
+         == g->port) {
+         qemu_set_irq(qdev_get_gpio_in(DEVICE(&g->mcu->exti), pin), level);
++    }
++}
++
++/* Drive an input from outside (a switch, a peer's handshake line). */
++static void z63_stm32_gpio_drive(Z63Stm32Gpio *g, unsigned pin, bool level)
++{
++    uint16_t before = z63_stm32_gpio_idr(g);
++
++    g->driven |= 1u << pin;
++    g->level = (g->level & ~(1u << pin)) | (level << pin);
++    z63_stm32_gpio_notify(g, pin, before, z63_stm32_gpio_idr(g), level);
++}
++
++/* Direct contacts can reach EXTI. The matrix is polled by row. */
++static inline void z502_stm32_set_keys(Z63Stm32 *m, uint32_t keys)
++{
++    uint32_t changed = m->z502_held_keys ^ keys;
++    uint16_t before[Z502_DIRECT_COUNT];
++
++    for (unsigned i = 0; i < Z502_DIRECT_COUNT; i++) {
++        if (changed & Z502_DIRECT_KEY(i)) {
++            before[i] = z63_stm32_gpio_idr(&m->gpio[z502_direct_keys[i].port]);
++        }
++    }
++    m->z502_held_keys = keys;
++    for (unsigned i = 0; i < Z502_DIRECT_COUNT; i++) {
++        if (changed & Z502_DIRECT_KEY(i)) {
++            Z63Stm32Gpio *g = &m->gpio[z502_direct_keys[i].port];
++            unsigned pin = z502_direct_keys[i].pin;
++            uint16_t after = z63_stm32_gpio_idr(g);
++
++            z63_stm32_gpio_notify(g, pin, before[i], after, (after >> pin) & 1);
++        }
+     }
+ }
+ 
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -5160,11 +5160,12 @@
+          * which is why mcu-image= on its own left the handshake pins
+          * reading 0 no matter what the MCU was doing. */
+         s->mcu_peer = false;
+-        /* Its buttons, released, and any held from the command line
+-         * (nikon-z63-mcukeys.h). */
+-        z63_mcukeys_init(&s->real_mcu);
+-        if (s->mcu_keys && *s->mcu_keys) {
+-            z63_mcukeys_set(&s->real_mcu, s->mcu_keys, &error_fatal);
++        /* Z502 defaults and held contacts use its own GPIO map. */
++        if (!s->real_mcu.z502) {
++            z63_mcukeys_init(&s->real_mcu);
++            if (s->mcu_keys && *s->mcu_keys) {
++                z63_mcukeys_set(&s->real_mcu, s->mcu_keys, &error_fatal);
++            }
+         }
+         /* mcu-pins=G7=1,C5=0 drives the MCU's own inputs, standing in for
+          * the wires the EXPEED holds. Without it the MCU's floating inputs
+@@ -6636,6 +6637,24 @@
+                                   Error **errp)
+ {
+     NikonZ63State *s = NIKON_Z63(obj);
++
++    if (object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-z502-c103"))) {
++        uint32_t held;
++
++        if (!z502_keys_parse(value, &held)) {
++            error_setg(errp, "mcu-keys: invalid Z50II key list '%s'", value);
++            return;
++        }
++        if (s->real_mcu_built) {
++            z502_stm32_set_keys(&s->real_mcu, held);
++            z63_release_contacts(s);
++        } else {
++            s->real_mcu.z502_held_keys = held;
++        }
++        g_free(s->mcu_keys);
++        s->mcu_keys = g_strdup(value);
++        return;
++    }
+ 
+     if (object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf"))) {
+         error_setg(errp, "Zf uses mcu-button/mcu-menu/mcu-navigation/mcu-mode-lever/mcu-dial; the Z63 mcu-keys map is unbound");

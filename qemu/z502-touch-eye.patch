@@ -1,0 +1,320 @@
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -630,6 +630,7 @@
+ #include "hw/arm/nikon-z63-i2c.h"
+ #include "hw/arm/nikon-z63-imu.h"
+ #include "hw/arm/nikon-z63-touch.h"
++#include "hw/arm/nikon-z502-touch-input.h"
+ #include "hw/arm/nikon-z63-sio.h"
+ #include "hw/arm/nikon-z63-audio.h"
+ #include "hw/arm/nikon-z63-mcu.h"
+@@ -813,7 +814,9 @@
+     Z63Hdmac hdmac;            /* 0x0e100000, in place of EMIO-E1 */
+     Z63I2c i2c;                /* 0x0e005000, over EMIO-E0's last page */
+     Z63Imu imu;                /* the posture sensor on I2C bank 3 */
+-    Z63Touch touch;            /* the touch panel on I2C bank 0 */
++    Z63Touch touch;            /* the Z6III/Zf touch panel on I2C bank 0 */
++    Z502TouchInput z502_touch;
++    bool is_z502;
+     bool i2c_to_touch[Z63_I2C_BANKS]; /* the bank's addressed device */
+     uint32_t emio_e0_words[Z63_EMIO_E0_SIZE / 4];
+     uint32_t emio_e1_words[Z63_EMIO_E1_SIZE / 4];
+@@ -2286,6 +2289,11 @@
+                                       uint16_t value)
+ {
+     value = zf_eye_gpio_word(s->zf_eye_ready,zf_eye_output_near(&s->zf_eye_i2c,s->zf_eye_near),addr,value);
++    if (s->is_z502 && addr == Z502_TOUCH_INT_PORT * 4) {
++        uint16_t bit = 1u << Z502_TOUCH_INT_LINE;
++
++        value = (value & ~bit) | (s->z502_touch.panel.session.pending ? 0 : bit);
++    }
+     if (s->zf_still && addr == 0x20) {
+         int level = z63_z9lab_zf_frame_gpio_level(z63_z9lab);
+         if (level >= 0) { value = (value & ~(1u << 5)) | (level << 5); }
+@@ -2410,9 +2418,8 @@
+     }
+ }
+
+-/* The I2C banks' devices: the touch panel at bank 0 address 0x55
+- * (nikon-z63-touch.h), everything else the posture sensor's endpoint,
+- * which answers its own address and NACKs and names the rest. */
++/* The rear panel is on bank 0 (0x55 on Z6III/Zf, 0x38 on Z50II).
++ * Bank 3 address 0x38 is the separate eye sensor on Zf/Z50II. */
+ static void zf_eye_refresh(NikonZ63State *s)
+ {
+     if(s->zf_eye_ready) {
+@@ -2425,18 +2432,33 @@
+ {
+     NikonZ63State *s = opaque;
+
+-    /* zf_eye_ready is the existing board-class discriminator, not guest state. */
+-    s->i2c_to_display3e[bank] = s->zf_eye_ready && bank == 0 && address == 0x3e;
++    bool zf_only = s->zf_eye_ready && !s->is_z502;
++
++    s->i2c_to_display3e[bank] = zf_only && bank == 0 && address == 0x3e;
+     if (s->i2c_to_display3e[bank]) return zf_display3e_start(&s->zf_display3e, bank, address, receive);
+-    s->i2c_to_temperature[bank] = s->zf_eye_ready && bank==3 && address==0x48;
++    s->i2c_to_temperature[bank] = zf_only && bank==3 && address==0x48;
+     if(s->i2c_to_temperature[bank]) { return zf_temperature_start(&s->zf_temperature,bank,address,receive); }
+     s->i2c_to_eye[bank] = s->zf_eye_ready && bank==3 && address==0x38;
+-    if(s->i2c_to_eye[bank]) {
+-        return zf_eye_i2c_start(&s->zf_eye_i2c,bank,address,receive);
+-    }
+-    s->i2c_to_touch[bank] = bank == Z63_TOUCH_BANK &&
+-                            address == Z63_TOUCH_ADDRESS;
++    if (s->i2c_to_eye[bank]) {
++        bool ack = zf_eye_i2c_start(&s->zf_eye_i2c, bank, address, receive);
++
++        if (s->is_z502 && !ack) {
++            error_report("Z502_EYE: bank 3 address 0x38 NACK on start");
++        }
++        return ack;
++    }
++    s->i2c_to_touch[bank] = s->is_z502
++        ? bank == Z502_TOUCH_BANK && address == Z502_TOUCH_ADDRESS
++        : bank == Z63_TOUCH_BANK && address == Z63_TOUCH_ADDRESS;
+     if (s->i2c_to_touch[bank]) {
++        if (s->is_z502) {
++            bool ack = z502_touch_start(&s->z502_touch.panel, receive);
++
++            if (!ack) {
++                error_report("Z502_TOUCH: bank 0 address 0x38 NACK on start");
++            }
++            return ack;
++        }
+         return z63_touch_start(&s->touch, receive);
+     }
+     return z63_imu_start(&s->imu, bank, address, receive, repeated);
+@@ -2450,11 +2472,18 @@
+     if(s->i2c_to_temperature[bank]) { return zf_temperature_write(&s->zf_temperature,byte); }
+     if(s->i2c_to_eye[bank]) {
+         bool ack=zf_eye_i2c_write(&s->zf_eye_i2c,byte);
+-        if(ack) { zf_eye_refresh(s); }
++        if (ack) {
++            zf_eye_refresh(s);
++        } else if (s->is_z502) {
++            error_report("Z502_EYE: bank 3 address 0x38 NACK on write");
++        }
+         return ack;
+     }
+-    return s->i2c_to_touch[bank] ? z63_touch_write(&s->touch, byte)
+-                                 : z63_imu_write(&s->imu, bank, byte);
++    if (s->i2c_to_touch[bank]) {
++        return s->is_z502 ? z502_touch_write(&s->z502_touch.panel, byte)
++                          : z63_touch_write(&s->touch, byte);
++    }
++    return z63_imu_write(&s->imu, bank, byte);
+ }
+
+ static bool z63_bus_read(void *opaque, unsigned bank, uint8_t *byte)
+@@ -2464,8 +2493,11 @@
+     if (s->i2c_to_display3e[bank]) return zf_display3e_read(&s->zf_display3e, byte);
+     if(s->i2c_to_temperature[bank]) { return zf_temperature_read(&s->zf_temperature,byte); }
+     if(s->i2c_to_eye[bank]) { return false; } /* unbound reads are never zero-filled */
+-    return s->i2c_to_touch[bank] ? z63_touch_read(&s->touch, byte)
+-                                 : z63_imu_read(&s->imu, bank, byte);
++    if (s->i2c_to_touch[bank]) {
++        return s->is_z502 ? z502_touch_read(&s->z502_touch.panel, byte)
++                          : z63_touch_read(&s->touch, byte);
++    }
++    return z63_imu_read(&s->imu, bank, byte);
+ }
+
+ static void z63_bus_stop(void *opaque, unsigned bank)
+@@ -2482,7 +2514,11 @@
+         zf_eye_i2c_stop(&s->zf_eye_i2c);s->i2c_to_eye[bank]=false;return;
+     }
+     if (s->i2c_to_touch[bank]) {
+-        s->touch.selected = false;
++        if (s->is_z502) {
++            z502_touch_stop(&s->z502_touch.panel);
++        } else {
++            s->touch.selected = false;
++        }
+     } else {
+         z63_imu_stop(&s->imu, bank);
+     }
+@@ -2510,7 +2546,7 @@
+     mask = value >> 16;
+     uint16_t previous = *config;
+     *config = (*config & ~mask) | ((uint16_t)value & mask);
+-    if (s->zf_eye_ready && addr == 0x24 &&
++    if (s->zf_eye_ready && !s->is_z502 && addr == 0x24 &&
+         ((previous ^ *config) & (1u << 14))) {
+         error_report("ZF_ACCESS_LED: %s GPIO139 group9/bit14 pc=%" PRIx64,
+                      (*config & (1u << 14)) ? "on" : "off", z63_current_pc());
+@@ -2540,8 +2576,12 @@
+         !(value & Z63_POWER_HOLD_BIT)) {
+         z63_power_hold_dropped(s);
+     }
+-    if (addr == Z63_TOUCH_POWER_PORT * 4 &&
+-        (mask & (1u << Z63_TOUCH_POWER_BIT))) {
++    if (s->is_z502) {
++        if (addr == Z502_TOUCH_POWER_PORT * 4 || addr == Z502_TOUCH_RESET_PORT * 4) {
++            z502_touch_input_gpio(&s->z502_touch, addr / 4, mask, *config);
++        }
++    } else if (addr == Z63_TOUCH_POWER_PORT * 4 &&
++               (mask & (1u << Z63_TOUCH_POWER_BIT))) {
+         z63_touch_power(&s->touch, (*config >> Z63_TOUCH_POWER_BIT) & 1);
+     }
+ }
+@@ -4226,6 +4266,12 @@
+     NikonZ63State *s = NIKON_Z63(machine);
+
+     qemu_devices_reset(type);
++    if (s->is_z502) {
++        z502_touch_input_gpio(&s->z502_touch, Z502_TOUCH_POWER_PORT,
++                              1u << Z502_TOUCH_POWER_BIT, 0);
++        z502_touch_input_gpio(&s->z502_touch, Z502_TOUCH_RESET_PORT,
++                              1u << Z502_TOUCH_RESET_BIT, 0);
++    }
+     if (!(s->li_ready && s->cpu3_entry != 0 && machine->smp.cpus > 3)) {
+         return;
+     }
+@@ -4573,11 +4619,28 @@
+     }
+ }
+
++static char *z502_prop_get_touch_state(Object *obj, Error **errp)
++{
++    const Z502Touch *t = &NIKON_Z63(obj)->z502_touch.panel;
++
++    return g_strdup_printf("{\"ready\":%s,\"pending\":%s"
++                           ",\"version_reads\":%" PRIu64 ",\"health_reads\":%" PRIu64
++                           ",\"count_reads\":%" PRIu64 ",\"records_read\":%" PRIu64 "}",
++                           z502_touch_ready(t) ? "true" : "false",
++                           t->session.pending ? "true" : "false",
++                           t->version_reads, t->health_reads,
++                           t->count_reads, t->records_read);
++}
++
+ static void z63_init(MachineState *machine)
+ {
+     NikonZ63State *s = (NikonZ63State *)machine;
+     MemoryRegion *sysmem = get_system_memory();
+     int num_cpu = machine->smp.cpus;
++    bool is_zf = object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf"));
++
++    s->is_z502 = object_dynamic_cast(OBJECT(machine),
++                                     MACHINE_TYPE_NAME("nikon-z502-c103")) != NULL;
+
+     /* CPUs: Cortex-A53, TCG only. Only CPU0 executes from reset -- the RTOS
+      * releases cores 1..3 through the mailbox/release handshake, which is
+@@ -5101,12 +5164,12 @@
+      * is behaviour; see nikon-z63-extint.h. Then the MCU on top of it and
+      * of the serial bus. */
+     z63_extint_init(OBJECT(machine), sysmem, s->gic, &s->extint);
+-    if (object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf"))) {
+-        s->zf_eye_ready = true;
+-        /* Explicit input fixture: historical own filtered count702,
+-         * not a current physical temperature or an invented identity. */
+-        if(!s->zf_temperature.input_set) { zf_temperature_input(&s->zf_temperature,702); }
+-        z63_extint_set(&s->extint,ZF_EYE_EXTINT,!zf_eye_output_near(&s->zf_eye_i2c,s->zf_eye_near));
++    s->zf_eye_ready = is_zf || s->is_z502;
++    zf_eye_refresh(s);
++    /* Explicit input fixture: historical own filtered count702,
++     * not a current physical temperature or an invented identity. */
++    if (is_zf && !s->zf_temperature.input_set) {
++        zf_temperature_input(&s->zf_temperature, 702);
+     }
+     if (s->zf_ccomp_feedback) {
+         /* This diagnostic peer owns request and response. Keep transport
+@@ -5123,7 +5186,13 @@
+         s->zf_ccomp_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, zf_ccomp_tick, s);
+         error_report("ZF_CCOMP: explicit virtual GPIO3.12/3.7 peer, 100us response; no physical EX pin mapping");
+     }
+-    z63_touch_init(&s->touch, &s->extint);
++    if (s->is_z502) {
++        z502_touch_input_init(&s->z502_touch, &s->extint);
++        object_property_add_str(OBJECT(s), "z502-touch-state",
++                                z502_prop_get_touch_state, NULL);
++    } else {
++        z63_touch_init(&s->touch, &s->extint);
++    }
+     /* The peer on the other end of instances 0/1: either the synthetic one
+      * that answers at the transport level (nikon-z63-mcu.h), or the MCU's
+      * own image, run on a Cortex-M4 beside the A53s (nikon-z63-stm32.h).
+@@ -6621,12 +6690,15 @@
+ {
+     NikonZ63State *s = NIKON_Z63(obj);
+
+-    if (!s->touch.timer) {
++    if (!s->touch.timer && !s->z502_touch.panel.irq) {
+         error_setg(errp, "touch: settable only while the machine runs "
+                    "(qom-set /machine touch x:y)");
+         return;
+     }
+-    if (!z63_touch_set(&s->touch, value, errp)) {
++    bool accepted = s->is_z502
++        ? z502_touch_input_set(&s->z502_touch, value, errp)
++        : z63_touch_set(&s->touch, value, errp);
++    if (!accepted) {
+         return;
+     }
+     g_free(s->touch_points);
+@@ -6979,6 +7051,12 @@
+         p->have_sample?"true":"false",p->config,p->starts,p->config_writes,p->reads,p->errors);
+ }
+
++static bool z63_board_has_eye(Object *obj)
++{
++    return object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf")) ||
++           object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-z502-c103"));
++}
++
+ static bool zf_prop_get_eye_near(Object *obj, Error **errp)
+ {
+     return NIKON_Z63(obj)->zf_eye_near;
+@@ -6987,20 +7065,22 @@
+ static void zf_prop_set_eye_near(Object *obj, bool near, Error **errp)
+ {
+     NikonZ63State *s = NIKON_Z63(obj);
+-    if (!object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf"))) {
+-        error_setg(errp,"eye-near requires the Zf board"); return;
++    if (!z63_board_has_eye(obj)) {
++        error_setg(errp, "eye-near requires Zf or Z50II");
++        return;
+     }
+     if (s->zf_eye_near != near) { s->zf_eye_changes++; }
+     s->zf_eye_near = near;
+-    if (s->zf_eye_ready) { z63_extint_set(&s->extint,ZF_EYE_EXTINT,!zf_eye_output_near(&s->zf_eye_i2c,near)); }
++    zf_eye_refresh(s);
+     error_report("ZF_EYE_INPUT: near=%u GPIO3.13=%u",near,!zf_eye_output_near(&s->zf_eye_i2c,near));
+ }
+
+ static char *zf_prop_get_eye_state(Object *obj, Error **errp)
+ {
+     NikonZ63State *s = NIKON_Z63(obj);
+-    if (!object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf"))) {
+-        error_setg(errp,"zf-eye-state requires Zf"); return NULL;
++    if (!z63_board_has_eye(obj)) {
++        error_setg(errp, "zf-eye-state requires Zf or Z50II");
++        return NULL;
+     }
+     unsigned mask = 1u << 4; /* own EXT_INT13 = bank1/bit4 */
+     return g_strdup_printf("{\"enabled\":%s,\"near\":%s,\"level\":%u,\"changes\":%" PRIu64
+@@ -7740,10 +7820,9 @@
+     object_class_property_add_str(oc, "touch", z63_prop_get_touch,
+                                   z63_prop_set_touch);
+     object_class_property_set_description(oc, "touch",
+-        "Fingers on the rear touch panel, in its 1024x682 screen space from "
+-        "the top left: x:y, or x:y+x:y for two (a pinch); empty or 'up' "
+-        "lifts them. Run time only (qom-set /machine touch 512:341). See "
+-        "nikon-z63-touch.h.");
++        "Rear touch panel contact coordinates from the top left, "
++        "1024x682 on Z6III/Zf and 720x480 on Z50II. Join x:y contacts with +, "
++        "or use empty or 'up' to lift them. Run time only.");
+     object_class_property_add_str(oc, "mcu-keys",
+                                   z63_prop_get_mcu_keys,
+                                   z63_prop_set_mcu_keys);
+@@ -7815,7 +7894,8 @@
+     object_class_property_add_str(oc,"zf-i2c48-state",zf_prop_get_temperature_state,NULL);
+     object_class_property_add_bool(oc,"eye-near",zf_prop_get_eye_near,zf_prop_set_eye_near);
+     object_class_property_set_description(oc,"eye-near",
+-        "Zf own digital proximity output: GPIO44 port3/bit13 low=near, EXT_INT13; default far, no GUI state injection");
++        "Zf/Z50II digital proximity input: GPIO44 port3/bit13 low=near, "
++        "EXT_INT13; default far");
+     object_class_property_add_str(oc,"zf-eye-state",zf_prop_get_eye_state,NULL);
+     object_class_property_add_str(oc,"zf-panel-state",zf_prop_get_panel_state,NULL);
+     object_class_property_add_str(oc,"zf-panel-snapshot",NULL,zf_prop_set_panel_snapshot);

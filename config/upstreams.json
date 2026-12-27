@@ -1,0 +1,95 @@
+{
+  "schema": "z502-c103-upstreams/1",
+  "checked_at": "2026-12-23",
+  "repos": [
+    {
+      "id": "zf-qemu",
+      "github": "WonderLantern/zf-qemu",
+      "branch": "main",
+      "local_path": "../zf-qemu",
+      "local_is_git": true,
+      "recorded_sha": "e673d38",
+      "recorded_date": "2026-11-02",
+      "role": "Primary modular EXPEED 7 + SD (FAT32) + QEMU 10.2.4 + WebUI base",
+      "key_takeaways": [
+        "45-line machine subclassing pattern (nikon-zf.c) + declarative mcu-wires",
+        "0x17820000 / 0x17828000 / 0x17828200 SD controller + IOMMU + FAT32 backend",
+        "Battery stand-in (nikon-zf-battery-standin.h) & localhost WebUI (zf_qemu/)",
+        "Note: forked from z63-qemu before 2026-11-29, so lacks z63 patches 0058-0061"
+      ]
+    },
+    {
+      "id": "z63-qemu",
+      "github": "WonderLantern/z63-qemu",
+      "branch": "main",
+      "local_path": "../z63-qemu",
+      "local_is_git": true,
+      "recorded_sha": "2587125",
+      "recorded_date": "2026-11-29",
+      "role": "EXPEED 7 STM32F4 MCU, GFX, Capture patches (0001-0061) & TCG plugins",
+      "key_takeaways": [
+        "Patch 0058 (NEW): STM32F4 50 MHz clock, 1 ms TIM10 throttle, M4 local SYSRESETREQ isolation -> port in M1",
+        "Patch 0059 (NEW): preserve still capture admission across bounded reset -> port in M4",
+        "Patch 0060 (NEW): post-shot live view recovery -> port in M4",
+        "Patch 0061 (NEW): GFX FIFO B op 2 upright RGBA layer commit & 5th DISP sentinel -> port in M2"
+      ]
+    },
+    {
+      "id": "z8-qemu",
+      "github": "RdWing/z8-qemu",
+      "branch": "main",
+      "local_path": "../z8-qemu",
+      "local_is_git": true,
+      "recorded_sha": "d50b07d",
+      "recorded_date": "2026-11-08",
+      "role": "EXPEED 7 HE/HE* NEF audit tools, EXS SD detect trace, syscon & nav testing",
+      "key_takeaways": [
+        "0x17a00000 EXS glue trace + 0x17a00044 SD card-detect poller evidence -> port in M3",
+        "0x0d151404 syscon-semaphore model & regression test (tests/check_syscon_semaphore.py)",
+        "Configurable menu/key navigation sequences (tools/nav_sequence.py) -> reuse in M2/M6",
+        "Open PRs to watch: #14 patched-MAIN pin (M5), #17 eye sensor, #18 dynamic Bayer, #20 pure-Python card formatter"
+      ]
+    },
+    {
+      "id": "zr-qemu",
+      "github": "WonderLantern/zr-qemu",
+      "branch": "main",
+      "local_path": "../zr-qemu",
+      "local_is_git": false,
+      "recorded_sha": "a188b37",
+      "recorded_date": "2026-10-23",
+      "role": "EXPEED 7 rom_base=0x40160000 capture/HE/Wave5 shared441 snapshot",
+      "key_takeaways": [
+        "Local snapshot matches upstream shared441 (a188b37); no newer commits"
+      ]
+    },
+    {
+      "id": "ycx81-z8-qemu",
+      "github": "YCX81/z8-qemu",
+      "branch": "main",
+      "local_path": null,
+      "local_is_git": false,
+      "recorded_sha": "93e3673",
+      "recorded_date": "2026-12-21",
+      "role": "Active fork (QEMU 11.1.1) with socket/poll performance & Linux C11 build fixes",
+      "key_takeaways": [
+        "93e3673 (2026-12-21): decoupled to pure Nikon Z8 hardware emulator",
+        "ea3a760 (2026-12-21): buffered QMP/QTest/GDB sockets, coalesced clock/register polls, --extra-cflags",
+        "0d731ae (2026-12-21): Wave521C ring-wrap, z8-sd-empty-fixture, Linux C11 build fixes"
+      ]
+    },
+    {
+      "id": "nikon-zr-opengate-lab",
+      "github": "Anasshlaibi/nikon-zr-opengate-lab",
+      "branch": "main",
+      "local_path": null,
+      "local_is_git": false,
+      "recorded_sha": "277bdd9",
+      "recorded_date": "2026-11-28",
+      "role": "eDSID_* setting-table anchor & ARM64 cross-compile CI reference",
+      "key_takeaways": [
+        "eDSID_Setting_ReleaseSpeedContHigh anchor extraction method for C15/C30 settings"
+      ]
+    }
+  ]
+}

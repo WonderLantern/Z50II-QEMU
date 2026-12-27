@@ -1,0 +1,69 @@
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -614,2 +614,3 @@
+ #include "hw/arm/nikon-zf-sd.h"
++#include "hw/arm/nikon-z502-sd.h"
+ #include "hw/arm/nikon-zf-sd.h"
+@@ -6161,6 +6162,6 @@
+ {
+     NikonZ63State *s = NIKON_Z63(obj);
+-    if (!object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf")) || s->real_mcu_built) {
+-        error_setg(errp, "zf-sd-drive requires Zf before initialization");
++    if (!z502_sd_host_allowed(obj) || s->real_mcu_built) {
++        error_setg(errp, "zf-sd-drive requires Zf or Z50II before initialization");
+         return;
+     }
+@@ -6260,6 +6261,9 @@
+ static char *zf_prop_get_sd_capability(Object *obj, Error **errp)
+ {
+-    if (!object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf"))) {
+-        error_setg(errp, "zf-sd-capability requires Zf"); return NULL;
++    if (object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-z502-c103"))) {
++        return z502_sd_capability_json();
++    }
++    if (!object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf"))) {
++        error_setg(errp, "zf-sd-capability requires Zf or Z50II"); return NULL;
+     }
+     return g_strdup("{\"host\":\"SDH30\",\"base\":\"0x17820000\","
+diff --git a/hw/arm/nikon-zf-sd.h b/hw/arm/nikon-zf-sd.h
+--- a/hw/arm/nikon-zf-sd.h
++++ b/hw/arm/nikon-zf-sd.h
+@@ -139,13 +139,32 @@ static bool zf_sd_second_present(Object *owner)
+ }
+ static void zf_sd_provision_noc(Z63Noc *noc)
+ {
+-    /* The native SD converter only looks up existing windows. Like the
+-     * other read-only clients, its eight read windows must span DRAM.
+-     * Keep the shared aperture layout; tile targets for each R/W pair.
+-     * Original RTOS initialization subsequently adds its DRAM bias. */
++    /* Tile group 12's 8 R/W pairs so the first 2 pairs (slots 0..3, 2x512 MiB)
++     * span main DRAM (RTOS adds 0x200000000 -> 0xa00000000..0xa40000000) and
++     * the remaining pairs (slots 4..15, bit 30/31 set so RTOS keeps them)
++     * span Z63_BUFFER_EXT (0x840000000..0x900000000, incl. HE NEF output).
++     * Keep 0x8c0000000..0x900000000 in ids 0x8e/0x8f (outside 0x402e8910's
++     * 0x90..0x93 retarget range) in ascending order so SD DMA crossing
++     * the 0x8e0000000 boundary stays contiguous. */
++    static const struct { uint32_t start, size, target; } map[8] = {
++        { 0x40000000u, 0x20000000u, 0x00000000u }, /* -> 0xa00000000..0xa20000000 */
++        { 0x60000000u, 0x20000000u, 0x20000000u }, /* -> 0xa20000000..0xa40000000 */
++        { 0x80000000u, 0x20000000u, 0xc0000000u }, /* -> 0x8c0000000..0x8e0000000 */
++        { 0xa0000000u, 0x20000000u, 0xe0000000u }, /* -> 0x8e0000000..0x900000000 */
++        { 0xc0000000u, 0x20000000u, 0xa0000000u }, /* -> 0x8a0000000..0x8c0000000 */
++        { 0x20000000u, 0x20000000u, 0x80000000u }, /* -> 0x880000000..0x8a0000000 */
++        { 0x10000000u, 0x10000000u, 0x60000000u }, /* -> 0x860000000..0x870000000 */
++        { 0x08000000u, 0x08000000u, 0x40000000u }, /* -> 0x840000000..0x848000000 */
++    };
+     for (unsigned slot = 0; slot < z63_noc_groups[12].slots; slot++) {
+         uint32_t *w = z63_noc_slot(noc, 12, 1, slot);
+-        w[4] = (slot / 2) * 0x08000000;
++        unsigned k = slot / 2;
++        uint64_t sz = map[k].size;
++        w[0] = map[k].start;
++        w[1] = 0;
++        w[2] = (uint32_t)(-sz);
++        w[3] = (uint32_t)((-sz >> 32) & 0xf);
++        w[4] = map[k].target;
+         w[5] = 0;
+     }
+ }

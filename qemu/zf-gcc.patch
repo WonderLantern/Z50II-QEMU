@@ -1,0 +1,118 @@
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -1667,3 +1667,3 @@
+
+-static const MemoryRegionOps z63_rompage_ops = {
++static const MemoryRegionOps z63_rompage_ops G_GNUC_UNUSED = {
+     .read = z63_rompage_read,
+@@ -2073,3 +2073,3 @@
+ {
+-    g_auto(GStrv) items;
++    g_auto(GStrv) items = NULL;
+
+@@ -2970,3 +2970,3 @@
+                      " size %u -> 0x%" PRIx64 "%s",
+-                     Z63_SNOR_USER_BASE + addr, partition, z63_current_pc(),
++                     (hwaddr)(Z63_SNOR_USER_BASE + addr), partition, z63_current_pc(),
+                      size, v,
+--- a/hw/arm/nikon-z63-stm32.h
++++ b/hw/arm/nikon-z63-stm32.h
+@@ -149,3 +149,3 @@
+     QEMUTimer *dbg_timer;           /* TEMPORARY PROBE (remove) */
+-    bool dbg_pins;                  /* TEMPORARY PROBE (remove) */
++    unsigned dbg_pins;              /* TEMPORARY PROBE (remove) */
+
+@@ -575,3 +575,3 @@
+     error_report("Z63_STM32: flash erased 0x%08" HWADDR_PRIx "..+0x%x "
+-                 "(pc=0x%08x)", Z63_STM32_FLASH_BASE + base, len,
++                 "(pc=0x%08x)", (hwaddr)(Z63_STM32_FLASH_BASE + base), len,
+                  z63_stm32_pc());
+@@ -704,3 +704,3 @@
+                          "(CR=0x%08x) -- ignored, as on the part; pc=0x%08x",
+-                         Z63_STM32_FLASH_BASE + off, m->flash_cr,
++                         (hwaddr)(Z63_STM32_FLASH_BASE + off), m->flash_cr,
+                          z63_stm32_pc());
+@@ -2161,3 +2161,3 @@
+     uint32_t count = d->s[n].ndtr & 0xffff;
+-    g_autofree uint8_t *buf = g_malloc(count * psize ? count * psize : 1);
++    g_autofree uint8_t *buf = g_malloc(count ? count * psize : 1);
+
+@@ -2639,3 +2639,3 @@
+                  (unsigned)m->armv7m.cpu->env.regs[15],
+-                 (unsigned)m->armv7m.cpu->env.regs[16],
++                 (unsigned)xpsr_read(&m->armv7m.cpu->env),
+                  (unsigned)m->armv7m.cpu->env.regs[14],
+--- a/hw/arm/nikon-z63-i2c.h
++++ b/hw/arm/nikon-z63-i2c.h
+@@ -118,3 +118,3 @@
+                  ", size %u) -- not modelled; see nikon-z63-i2c.h", kind,
+-                 Z63_I2C_BASE + offset, value, size);
++                 (hwaddr)(Z63_I2C_BASE + offset), value, size);
+     z63_stop_write("I2C", Z63_I2C_BASE + offset, size, value);
+--- a/hw/arm/nikon-z63-hdmi.h
++++ b/hw/arm/nikon-z63-hdmi.h
+@@ -316,3 +316,3 @@
+         /* id, control, interrupt group A and B */
+-        Z63_HDMI_R(off, 0x000, 0x010) || off == 0x018 || off == 0x020 ||
++        off <= 0x010 || off == 0x018 || off == 0x020 ||
+         Z63_HDMI_R(off, 0x050, 0x05c) || Z63_HDMI_R(off, 0x090, 0x09c) ||
+@@ -351,3 +351,3 @@
+ {
+-    return Z63_HDMI_R(off, 0x000, 0x014) || Z63_HDMI_R(off, 0x020, 0x04c) ||
++    return off <= 0x014 || Z63_HDMI_R(off, 0x020, 0x04c) ||
+            off == 0x058;
+--- a/hw/arm/nikon-z63-scanout.h
++++ b/hw/arm/nikon-z63-scanout.h
+@@ -298,3 +298,3 @@
+
+-static void z63_scanout_refuse(Z63Scanout *s, const char *fmt, ...)
++static G_GNUC_PRINTF(2, 3) void z63_scanout_refuse(Z63Scanout *s, const char *fmt, ...)
+ {
+--- a/hw/arm/nikon-zf-sensorif-aux-config.h
++++ b/hw/arm/nikon-zf-sensorif-aux-config.h
+@@ -6,3 +6,3 @@
+ #define HW_ARM_NIKON_ZF_SENSORIF_AUX_CONFIG_H
+-static bool zf_sensorif_aux_pending_address(uint64_t addr)
++static inline bool zf_sensorif_aux_pending_address(uint64_t addr)
+ {
+--- a/hw/arm/nikon-z63-regwindow.h
++++ b/hw/arm/nikon-z63-regwindow.h
+@@ -37,2 +37,4 @@
+ /* Defined by the board; declared here as nikon-z63-display.h does. */
++#ifndef Z63_STOP_HELPERS_DECLARED
++#define Z63_STOP_HELPERS_DECLARED
+ static void z63_stop_read(const char *block, hwaddr addr, unsigned size);
+@@ -40,2 +42,3 @@
+                            uint64_t value);
++#endif
+ /* An optional model asked before the storage, which answers only where the
+--- a/hw/arm/nikon-z63-storage.h
++++ b/hw/arm/nikon-z63-storage.h
+@@ -152,2 +152,4 @@
+  * member. Nothing in this file is called before those definitions exist. */
++#ifndef Z63_STOP_HELPERS_DECLARED
++#define Z63_STOP_HELPERS_DECLARED
+ static void z63_stop_read(const char *block, hwaddr addr, unsigned size);
+@@ -155,2 +157,3 @@
+                            uint64_t value);
++#endif
+
+--- a/hw/arm/nikon-z63-nand.h
++++ b/hw/arm/nikon-z63-nand.h
+@@ -158,3 +158,6 @@
+ /* Defined by the board, like the stop helpers nikon-z63-display.h declares. */
++#ifndef Z63_SET_IRQ_DECLARED
++#define Z63_SET_IRQ_DECLARED
+ static void z63_set_irq(qemu_irq line, int level, const char *name);
++#endif
+
+--- a/hw/arm/nikon-z63-xdmac.h
++++ b/hw/arm/nikon-z63-xdmac.h
+@@ -166,4 +166,7 @@
+ /* Defined by the board, like the stop helpers nikon-z63-display.h declares. */
++#ifndef Z63_SET_IRQ_DECLARED
++#define Z63_SET_IRQ_DECLARED
+ static void z63_set_irq(qemu_irq line, int level, const char *name);
++#endif
+
+ typedef struct Z63XdmacCtrl {

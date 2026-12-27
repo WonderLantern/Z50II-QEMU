@@ -1,0 +1,28 @@
+{
+  "schema": "z502-c103-local-config/1",
+  "notes": "Copy this file to .local/config.json and adjust paths for your machine. Never commit .local/.",
+  "reference_repos": {
+    "qemu_upstream": "../qemu-10.2.4",
+    "zf_qemu": "../zf-qemu",
+    "z63_qemu": "../z63-qemu",
+    "z8_qemu": "../z8-qemu",
+    "zr_qemu": "../zr-qemu",
+    "c102_archive": "../z502-c102-qemu"
+  },
+  "inputs": {
+    "eg": "../z502-c102-qemu/firmware/Z50_2_0103/eg2295_0103d0.bi",
+    "li": "../z502-c102-qemu/firmware/Z50_2_0103/li2295_0103d0.bi",
+    "ex": "../z502-c102-qemu/firmware/Z50_2_0103/ex2295_010300.bi",
+    "tpt": "../z502-c102-qemu/firmware/Z50_2_0103/_tpt01_0090.bin",
+    "bootrom": "../z502-c102-qemu/firmware/bootrom/bootrom_2M.bin",
+    "full_nor_backup": "../z502-c102-qemu/plugins/z502-precapture-c103/sessions/c103-battery-device-precheck-20261212-183000/nor-full-before.bin",
+    "loader": ".local/inputs/loader_0x40000000-0x40160000.bin",
+    "snor_user": ".local/inputs/snor_user.bin",
+    "nand": ".local/inputs/nand.img"
+  },
+  "state": {
+    "build_dir": ".local/build",
+    "runs_dir": ".local/runs",
+    "cards_dir": ".local/cards"
+  }
+}

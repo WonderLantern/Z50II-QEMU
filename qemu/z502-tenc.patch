@@ -1,0 +1,52 @@
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -641,6 +641,7 @@
+ #include "hw/arm/nikon-zf-isp199-config.h"
+ #include "hw/arm/nikon-z63-tenc.h"
+ #include "hw/arm/nikon-z63-tdec.h"
++#include "hw/arm/nikon-z502-tenc.h"
+ #include "hw/arm/nikon-z63-yuvcomp.h"
+ #include "hw/arm/nikon-z63-nor.h"
+ #include "hw/arm/nikon-z63-ispfam.h"
+@@ -5005,6 +5006,9 @@
+     z63_regwindow_init(OBJECT(machine), sysmem, &s->tenc2, "TENC-2",
+                        Z63_TENC2_BASE, Z63_TENC2_SIZE, z63_tenc2_offsets,
+                        ARRAY_SIZE(z63_tenc2_offsets));
++    if (s->is_z502) {
++        z502_tenc_extend(&s->tenc, &s->tenc2);
++    }
+     z63_regwindow_init(OBJECT(machine), sysmem, &s->tdec, "TDEC",
+                        Z63_TDEC_BASE, Z63_TDEC_SIZE, z63_tdec_offsets,
+                        ARRAY_SIZE(z63_tdec_offsets));
+diff --git a/hw/arm/nikon-z502-tenc.h b/hw/arm/nikon-z502-tenc.h
+new file mode 100644
+--- /dev/null
++++ b/hw/arm/nikon-z502-tenc.h
+@@ -0,0 +1,26 @@
++/*
++ * Nikon Z50II C1.03 TENC register-window extensions.
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#ifndef HW_ARM_NIKON_Z502_TENC_H
++#define HW_ARM_NIKON_Z502_TENC_H
++
++static void z502_tenc_extend(Z63RegWindow *w1, Z63RegWindow *w2)
++{
++    /*
++     * DECLARED: ordinary 32-bit storage for the additional words identified
++     * in M4-2a-tenc-he-spec.md, using the shared TENC register-window model.
++     */
++    static const uint16_t w1_offsets[] = { 0x400, 0x414, 0x554, 0x558 };
++    static const uint16_t w2_offsets[] = { 0x58, 0x84, 0x100, 0x11c, 0x120 };
++
++    for (size_t i = 0; i < ARRAY_SIZE(w1_offsets); i++) {
++        set_bit(w1_offsets[i] / 4, w1->modelled);
++    }
++    for (size_t i = 0; i < ARRAY_SIZE(w2_offsets); i++) {
++        set_bit(w2_offsets[i] / 4, w2->modelled);
++    }
++}
++
++#endif /* HW_ARM_NIKON_Z502_TENC_H */

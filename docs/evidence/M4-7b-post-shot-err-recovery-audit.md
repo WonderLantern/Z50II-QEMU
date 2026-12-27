@@ -1,0 +1,26 @@
+# M4-7b Cross-Repo Audit: Z50II Post-Shot `Err` & Live View Recovery
+
+## 1. Cross-Repo Evidence Table (`file:line`)
+| Area | Exact `file:line` | Verified Behavior |
+|---|---|---|
+| Z6III `d6` shutter | `z63-qemu/patches/0039*:7-18`; `0042*:373-375,398-400` | Only `d6=electronic` completes JPEG + LV recovery (3+ shots); auto/mech/EFCS stall waiting for outputs. |
+| Z6III MCU gate | `z63-qemu/patches/0020*:20-35`; `0058*:235-246` | Shutter starts at pos `2` (`LL`), steps on TIM2 CH1/CH3, feeds PC6/PC7→TIM3 TI1/2; `0058` gates motion on `tim[1].tim_dier & 0x06`. |
+| Z50II TIM3 clash | `z502-c103-qemu/qemu/hw/arm/nikon-z502-shutter-lens.h:27,42-50`; `z502-shutter-lens.patch:256-257,302-307` | Reverse drive requires TIM3 CH2 PWM output (`CC2S=0`), while PC7 feedback drives the same TIM3 TI2 (`m->tim[1]`, `ti=1`) — mutually exclusive. |
+| Z50II gate drop | `z502-c103-qemu/qemu/mcu-0058.patch:22,28-29` vs `z502-shutter-lens.patch:359-360,397-399` | `z502-shutter-lens.patch` removed `tim[1].tim_dier & 0x06` gate and changed start pos to `0` (`HH`, `nikon-z502-shutter-lens.h:9,21`). |
+| `0060` LV reset | `z63-qemu/patches/0060*:17-25,32-35,41-44`; `z502-c103-qemu/qemu/still-0059-0060.patch:44-49,73-76,88-90` | Bounded reset clears `event_control_1508[0] &= ~1u` (`event_timing_active=false`); `0x4000` start sets `z63_still_window_consumed=true`. |
+| `053928d` D980 | `z502-c103-qemu/qemu/z502-dx-sensor.patch:31-38,95-97,150-156`; `zf-qemu/qemu/hw/arm/nikon-z63-z9lab.c:7151-7171,7225-7231,23117-23140` | `prepared` gated on `z63_still_source200_seen`; `value & 2` only restarts bare VD (`z63_sensor_frame`), not full LV; DX `0x4409` still needs `event_timing_active`. |
+
+## 2. Audit Conclusions
+1. **Mechanical/Auto vs Electronic (`d6`)**: Z6III/Zf never achieved clean mechanical/auto/EFCS still recovery in QEMU; Z6III explicitly required `d6=electronic` (`0039*:7-18`). On Z50II, a mechanical/auto release triggers post-exposure curtain re-cocking on the MCU (`PD5 -> a3:7`, `nikon-z502-c103.c:38,41`), hitting the TIM3 CH2 PWM-vs-IC conflict and missing `tim_dier` gate → ~110 ms MCU timeout (`0020*:27-28`) → post-shot `Err` even after `DSC_7826.JPG` writes cleanly.
+2. **`053928d` vs `0060` Interaction**: `053928d`'s `primary_d980_finite_input_owned()` change (`z502-dx-sensor.patch:31-38`) does **not** block post-shot LV recovery (post-shot `z63_still_window_consumed` is already `true` and `engine150c_active & 0x4000` is `0`, so ownership is already released). However, `0060`'s `event_control_1508[0] &= ~1u` (`still-0059-0060.patch:73-76`) **does** interact adversely with DX: (a) `053928d`'s `value & 2` hook (`z502-dx-sensor.patch:95-97`) only restarts sensor-only VD (`z63_sensor_frame`), leaving `raw_pipeline_tick`/`aux0` stalled unless firmware re-enables `1508[0] bit 0`; (b) DX stills use `1508[3]==0x4409` (not `0x200`), so `z63_still_source200_seen` stays `false`, meaning shot #2's `prepared` flag is cancelled on bounded reset (`still-0059-0060.patch:59-65`) and `primary_d980_single_source_ready()` (`z502-dx-sensor.patch:150-156`) fails if `event_timing_active` is still `false`.
+
+## 3. Top 3 Ranked Root Causes & Fixes
+1. **P1 — Mechanical Shutter Curtain Re-Cock Timeout / TIM3 CH2 Conflict (Primary `Err` Cause)**
+   - **Verify**: (a) Switch Z50II to Silent Mode / `d6=Electronic Shutter` and test 3 consecutive shots; (b) Run mechanical shot with `Z502_SHUTTER_TRACE=1` (`z502-shutter-lens.patch:408-409`) + `Z502_TRACE_FRAMES=1` (`mcu-0058.patch:84-93`) to check if `TIM3_ccmr1` switches between output PWM and IC or if `PC6/PC7` stops stepping.
+   - **Fix**: Re-verify Z50II reverse-drive timer/channel (resolve TIM3 CH2 PWM vs PC7 TI2 collision in `nikon-z502-shutter-lens.h:27,42-50`), restore `m->tim[1].tim_dier & 0x06` gating (`z502-shutter-lens.patch:360`), and verify initial curtain position (`0` vs `2`).
+2. **P2 — `0060` Bounded-Reset `1508[0]` Clear Stalling Post-Shot LV & Shot #2 (`0x4409`)**
+   - **Verify**: Check stderr `Z9_1508_CONTROL group=0` and `Z9_PRIMARY_BOUNDED_RESET` after `DSC_7826.JPG` completes; confirm whether firmware re-sets `1508[0] bit 0` and whether shot #2 hits `Z9_D980_INPUT action=cancel` (`zf-qemu/qemu/hw/arm/nikon-z9-d980.h:188`).
+   - **Fix**: If DX relies on `1508[0]` remaining set across post-still reset, gate `still-0059-0060.patch:73-76` for `!s->z502_dx_sensor` (or restore `event_timing_active` when DX restarts LV), and latch DX `0x4409` admission alongside `0x200` in `still-0059-0060.patch:59-65,268-277` so shot #2 survives bounded reset.
+3. **P3 — Post-Shot Capture-Sync (`PD5 -> a3:7`) / Lens SIO3 State Drift**
+   - **Verify**: Run with `Z502_LENS_TRACE=1` (`z502-shutter-lens.patch:135-136`) and inspect `Z9_D980_INPUT` + MCU frame logs (`family=9`) right after JPEG write to confirm `PD5` completion pulse fires and lens stays `powered=1 awake=1`.
+   - **Fix**: If `PD5` never pulses even under `d6=electronic`, trace MCU `family=9` shutter-mode ack timing; if lens drops power during release, audit `z502_lens_power_on()` (`nikon-z502-shutter-lens.h:76-83`) against `PB11` shared with `z502_shutter_power()` (`nikon-z502-shutter-lens.h:34-40` — note `PB11=0` powers shutter while `PB11=1` powers lens!).

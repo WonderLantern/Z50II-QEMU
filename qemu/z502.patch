@@ -1,0 +1,19 @@
+diff --git a/hw/arm/meson.build b/hw/arm/meson.build
+--- a/hw/arm/meson.build
++++ b/hw/arm/meson.build
+@@ -40,2 +40,3 @@
+ arm_common_ss.add(when: 'CONFIG_NIKON_Z63', if_true: files('nikon-z63.c', 'nikon-zf.c'))
++arm_common_ss.add(when: 'CONFIG_NIKON_Z63', if_true: files('nikon-z502-c103.c'))
+ # ../zr-qemu's capture models encode the NEF's JPEG previews with libjpeg,
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -5611,5 +5611,6 @@
+             uint8_t *slot = ram + (Z63_CPU_TABLE_ADDR - Z63_IMAGE_WINDOW_BASE) + i * 8;
+-            if (object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf"))) {
++            if (object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf")) ||
++                object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-z502-c103"))) {
+                 if (memcmp(slot, &typer_le, sizeof(typer_le))) {
+-                    error_report("ZF: original CPU table disagrees with GIC mapping; refusing ROM patch");
++                    error_report("Original CPU table disagrees with GIC mapping; refusing ROM patch");
+                     exit(1);

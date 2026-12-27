@@ -1,0 +1,27 @@
+# M4-7d · Z50II TENC 0x152c 输入端点 0xe0000000 与拍后 camera-error 静态核对（纯静态）
+
+- 2026-12-25 · 分支 m4/tenc-endpoint-and-postshot-static · worktree ../z502-c103-m4-7d · 基线 main 1b00381 · 纯静态只读（未启 QEMU；未改 qemu/、tools/、tests/、project/roadmap.json）
+- 输入 eg2295_0103d0.bi 80,017,781 B（base 0x40160000，sha256 824b1cfb…dd7ef7a8）· .local/m4-7d/batch_m4_7d.py → .local/m4-7d/batch_m4_7d.out：0.979 s < 5 s，103/103 CHECK ALL PASS · 7 capstone 窗 5140 B / 1285 ins · numpy 全图 BL/B 位扫，无 80 MB 线性反汇编
+
+## §1 TENC：0x152c0000 / 0x15ac0000（descriptor 0x0a02da0a98，id 0x1fb，init 0x40c30e50，handler 0x40c30ee0，INTID 0x10b）
+
+- 身份：0x40c30e5c movk x8,#0x152c；0x40c30e6c movk x9,#0x15ac；0x40c30e90 w0=0x1fb；0x40c30ed0 w0=0x10b（x2=0x40c30ee0；0x40c30edc b 0x40c00710）。
+- **输入地址 = W1 +0x220**（低32）+0x224（bits32..35 高半字节），4 槽 0x220/0x228/0x230/0x238；bank1 再 +0x20 → 0x240..；第二输入组 0x320/0x340。写者全在 0x40c31264：0x40c31284 ldr x13,[x10,x8] → 0x40c3128c ubfx x15,x13,#0x20,#4 → 0x40c31290 str w13,[x14] / 0x40c31294 str w15,[x14,#4]；0x40c3126c cset w9,eq + 0x40c31278 add x12,x12,x9,lsl #5 选 bank。
+- **输出 DRAM 地址 = W1 +0x120**（低32）/+0x124（高半字节），4 槽 0x120/0x128/0x130/0x138（bank1 0x140..0x15c）：0x40c312d0 ldr x11,[x8,x10] → 0x40c312e4 str w11,[x12,#0x120] / 0x40c312e8 str w13,[x12,#0x124]。
+- 尺寸/位深：width W1+0x548 ← [cfg+4]&0x3fff（0x40c313d4/0x40c313dc；W2+0x14 同值 0x40c313fc）；height W1+0x54c ← [cfg+6]（0x40c313e0/e8；W2+0x1c 0x40c31404）；pitch W1+0x544 ← [cfg+0xa]（0x40c31248/4c）；capacity W1+0x550 ← [cfg+0x10]（0x40c313ec/f0；W2+0x44 0x40c31428/2c）；bit depth **W2+0x48 ← [cfg+0x14]&0x1f**（0x40c31430/34/38）=14；codec W1+0x530 ← [cfg+0x84]&7（0x40c31398/a0）=1；W1+0x52c ← [cfg]&3（0x40c31388/94）。
+- **作业开闸 = W1 +0x8 的 0→1**。0x40c310c4 序列：0x40c310cc W2+0x38=1 → 0x40c310d4 W1+0x404=1 → 0x40c310d8 W1+0x14=1 → 0x40c310e0 W1+0x404=0 → 0x40c310e4 W1+0x8=0 → 0x40c310e8 W1+0x8=1。
+- **状态 = W1 +0x1c**：0x40c30ee4 ldr w1,[x8,#0x1c] → 0x40c30ee8 str w1,[x8,#0x1c]（W1C）→ 0x40c30ef8 tst x1,#0x700 → 0x40c30efc cset w0,ne → 0x40c30f00 br x2（[x0+0x18] 回调，0x40c31034 装）。只认 bit8/9/10（0x700）→ 回调(1)，其它非零回调(0)，w1==0 走 0x40c30f04..0x40c30f28 饱和计数 [0x0a02da0ab8]；掩码 W1+0x18 由 0x40c3103c 写 =0x78c（0x40cc0adc / 0x40cc0ca8 的 mov w1,#0x78c）。
+- 9 个 Z50II 多出偏移：写点：W1+0x554 ← [cfg+0xe]&0xf（0x40c30c18/20）、W1+0x558 ← [cfg+0x10]&0x7ff（0x40c30c24/2c）、W2+0x84 ← (cfg+0x24)|(cfg+0x26)<<16（0x40c30c88/8c）、W2+0x100 ← [cfg+4]（0x40c31214）；只读回读：W1+0x400→[x1+0x14]（0x40c30cbc）、W1+0x414→[x1+0x18]（0x40c30cc8）、W2+0x58→[x1+9]（0x40c30cf8）、W2+0x11c→[x1+0x10]（0x40c30d1c）、W2+0x120→[x1+0x12]（0x40c30d24）——这 5 个块内无写点。
+- 调用链：0x40e53338 把 x2[0x88..0xa0] 抄到 0xa03032a1b0+0x238 → 0x40cc0864（w12==1&&w11==0 直走）→ **0x40c31264**（BL 2 点仅 0x40cc08a0/0x40cc0948；0x40c31388 的 BL 2 点 0x40cc0ac8/0x40cc0ca0）。
+- **为什么 QEMU 看到 0xe0000000**：M4-unblock final engine152c-request-state 实读 input=3758096384=0xE0000000、output=38624716288=0x8FE366600、capacity=7828480=0x777400、width=5600、height=3728、pitch=9824=0x2660、codec=1（对应 W1 0x220/0x120/0x550/0x548/0x54c/0x544/0x530 槽）。恰为 QEMU engine152c_request_start 的 in=c[0x220]|c[0x224]<<32（out=c[0x120]|c[0x124]<<32）。0xe0000000 是 D980 internal-stream 的 internal FIFO token（M4-5y 引 z8-d980-internal：0x150c 0xff00 profile 的 0x120..0x13c 四槽=0xe0000000，never map as RAM），非 RAM（raw_pipeline_address 只把 0xc00000000..0x1000000000 的 encoded 减 0x400000000 → 0xe0000000 被 dma_ram_range 拒）；固件同判：0x40e4a8e4 ldr x9,[x20,#0x40]、0x40e4a8e8 movk x10,#0xe000,lsl16、0x40e4a908 cmp x9,x10、0x40e4a914 cinc w8,w12,ne。QEMU request model 对 in 仅 !in || (in&31) 不查 RAM（注释 unresolved endpoint, not proof of RAM）→ 收下 requests=1/pending；get_engine152c_request_state 的 jobs 是写死字面 0 → 「1 request / 0 jobs」。
+
+## §2 拍后 camera-error：0x40E9C9F8 记录器 / 0x40F1B088 派发器 / 表 0xA02AF2420
+
+- 0x40E9C9F8 的 BL 入只有 2：0x40F13384（清 Err，code 0）、0x40F1B1B4（0x40F1B088 尾 BL，LR 0x40F1B1B8）。0x40F1B088 的 BL/B 入 6：0x40F12674、0x40F126AC、0x40F15AC4、0x40F1B068、0x40F1F920、0x40F1F994。
+- 常量码：0x39 @0x40F1265C（冷启动，直 bl 0x40F1B088），0x3A @0x40F12694，0x40 @0x40F15AB4（两条 w8=0x40）；0x34 及表值走 0x40F1F8C8。
+- **表 0xA02AF2420 = 4 项 u32**（w0<=3：0x40F1F8D0 cmp w0,#3 → 0x40F1F8DC b.hi；0x40F1F8E0..EC 构 0xa02af2420 → 0x40F1F8F0 ldr w8,[x8,w0,sxtw#2] → [sp]=w8 → 0x40F1F920 bl 0x40F1B088）。索引调用：0x40F1A26C w0=0 → **0x34**（3000ms 事件 flag4 超时，M3-3f）；0x40F1FA98 w0=1、0x40F1A484 w0=2、0x40F1A4A8 w0=3、0x40F17858 尾调用 w0 动态。可静态证 camera-error 码集合 = {0x00 clear,0x34,0x39,0x3A,0x40}。
+- 表在 .bi 之外（0xA02AF2420 无 .bi 映射；.bi 无该址指针字节）：能定 4 项索引/4 个调用点与 [0]=0x34，后 3 项取值只能运行时读（本次无 RAM dump，不臆测）。
+- **拍后可能命中（0x40F1B088 / 表路）**：① 0x40F1A144 通用「请求+等事件」超时（14 个 BL 入；0x40F1A254 bl 0x40D30B7C(x0=0xA03CDB4F0,w1=4,w2=sp+0xc,w3=0xbb8)）→ w0=0 → 0x40F1F8C8(0) → 0x34。② 0x40F1A414(w0=w21,w1=flag)：首等超时，w21 bit3→再等 flag8（0x40F1A478）→ w0=2→表[2]；bit4→再等 flag0x10（0x40F1A49C）→ w0=3→表[3]。③ 0x40F1F9A4：0x40F1FA1C 等 0x10000000 超时 → 0x40F1FA98 w0=1→表[1]。
+- 判读：拍后单张 JPEG 已完成（M4-unblock DSC_7826.JPG）仍 Err → 只能经上述同组 0xA03CDB4F0 等待超时（M3-3g：bit2 置位器 0x40F16F40 来自 0x03030001 事件）；本层无独立「机械幕帘/快门/MCU」camera-error 码，ex2295 快门状态机 0x803c570 不调 0x40E9C9F8。0x40F1B088 六个入点已列全。
+
+- 复算: python .local/m4-7d/batch_m4_7d.py → .local/m4-7d/batch_m4_7d.out（0.979 s，103/103 CHECK ALL PASS）

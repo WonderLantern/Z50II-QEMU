@@ -1,0 +1,8 @@
+# M4-8h · Qwen4 GSQ 交付回执
+
+- 分支 m4/power-hold-exact-trigger（worktree ../z502-c103-m4-8h，基线 main 5f0bd26）· 纯静态 0.40 s < 5 s，16/16 CHECK ALL PASS（.local/m4-8h/batch_m4_8h.py → batch_m4_8h.out）· 未改 qemu/、tools/、tests/、project/roadmap.json
+- (a) 203 点（BL 185 + B 18）→ 0x40c161a4；w1=wzr 126 条；**唯一传入 0xa02c38438（句柄 0x2a / port3 bit11）= 0x40c083d8**（紧急状态机 0x40c08270 内：x8←0xA02C38438、mov w1,wzr、ldr x0,[x8]、bl、b . 死循环）。直写扫描：**待机 0x4019502C 在 0x401952f0 直写 0x08000000→0x0d15100c（bit6=0）后 wfi**——唯一直写点；0x40d6b92c/0x4160114c 为读；镜像无字面量/adrp；loader 亦无
+- (b) 6 个 RAMDMP 点 → 含函数 0x40c07d40/7d98/7dcc/8074/80b0/8134（上层：0x40c07d74←0x403e3d18、0x40c08114←0x403e3d08、0x40c059c8 跳表、0x40fe0d0c 批量保存）。**按序触发「存 NOR +0x5980000 → RAMDMP → 存 +0x5a00000 → 拉低 power-hold」= 紧急状态机 0x40c08270 drop 路径**：0x40c05314(2)→0x40c08dcc（NOR +0x5980000）→0x40c08a58→0x40c01548→br 0xA02BB987C（RAM 蹦床→RAMDMP→文件写 +0x5a00000）→0x40c083d8 bl 0x40c161a4→b .。条件：port3 bit6==1 连续 10 次 + 异常标志 0 + cntpct 去抖窗；非待机 c3/看门狗/电压比较
+- (c) **0x0d15100c 无固件初始写**（唯一直写=待机 0x08000000，bit6=0；boot init 0x40d6b904 仅读 bit6）→ bit6 初值=模型复位值（实测=1）。**0x40c163e8 {1,0x40c08270} = 中断线注册（EXT_INT_6），非周期轮询**：mode1 置 0x0d151014 使能 + 0x0d151018 极性（invert=0）；事件表 0x449BA140 {6,0x3d}→stub 0x40C167A0→0x40C168C0→daifclr #2→br fn；INTID=0x37+line（M1-1 一致）
+- 判定 = (d) emergency；QEMU 实测 pc=0x40c161e0 吻合紧急路径（待机直写 pc=0x401952f0，排除）；bit6 浮空高 → 10 次坏读 → 首拍后约 16 s 误断电
+- 修复建议：模型复位驱动 EXT_INT_6 为低（0x0d15100c bit6=0），消除误紧急断电；新增 bit6 保持高的专项测试断言 emergency-drop

@@ -1,0 +1,158 @@
+From: 71031123 (z63-qemu 0058, 8ea5a0b), adapted for Z50II C1.03
+Subject: [PATCH] Wire the Z50II body clock, TIM10 and local reset
+--- a/hw/arm/nikon-z63-stm32.h
++++ b/hw/arm/nikon-z63-stm32.h
+@@ -128,4 +128,5 @@
+
+ struct Z63Stm32 {
++    bool z502; /* Z50II: 0058 clock and local SYSRESETREQ */
+     bool zf_clocks; /* Zf oscillator/RCC contract; other boards unchanged */
+     bool zf_menu_pressed; /* one virtual matrix contact, open by default */
+@@ -2579,4 +2580,6 @@
+ }
+
++#include "nikon-z502-mcu.h"
++
+ static void z63_stm32_map(Z63Stm32 *m, MemoryRegion *mr, Object *owner,
+                         const MemoryRegionOps *ops, void *opaque,
+@@ -2898,5 +2901,5 @@
+         }
+     }
+-    if (dir) {
++    if (dir && (!m->z502 || (m->tim[1].tim_dier & 0x06))) {
+         /* A late 500us callback must not stretch 10ms travel by its
+          * host scheduling delay. Preserve remainder; deliver at most one
+@@ -2918,4 +2921,6 @@
+             }
+         }
++    } else if (m->z502) {
++        m->shutter.driven_ns = 0;
+     }
+     timer_mod(m->shutter.timer,
+@@ -2976,5 +2981,6 @@
+
+     m->sysclk = clock_new(owner, "z63-mcu-sysclk");
+-    clock_set_hz(m->sysclk, m->zf_clocks ? 16000000 : Z63_STM32_SYSCLK_HZ);
++    clock_set_hz(m->sysclk, m->z502 ? Z502_MCU_HZ :
++                 m->zf_clocks ? 16000000 : Z63_STM32_SYSCLK_HZ);
+     m->refclk = clock_new(owner, "z63-mcu-refclk");
+     clock_set_mul_div(m->refclk, 8, 1);             /* HCLK / 8 */
+@@ -3000,4 +3006,9 @@
+     }
+
++    if (m->z502) {
++        qdev_connect_gpio_out_named(armv7m, "SYSRESETREQ", 0,
++                                    qemu_allocate_irq(z502_sysresetreq, m, 0));
++    }
++
+     for (unsigned i = 0; i < 4; i++) {
+         g_autofree char *name = g_strdup_printf("z63-mcu-tim%u", i + 2);
+@@ -3009,4 +3020,5 @@
+         qdev_prop_set_bit(DEVICE(&m->tim[i]), "ccr-wraps", true);
+         qdev_prop_set_uint64(DEVICE(&m->tim[i]), "clock-frequency",
++                             m->z502 ? Z502_MCU_HZ :
+                              m->zf_clocks ? 16000000 : Z63_STM32_TIM_HZ);
+         sbd = SYS_BUS_DEVICE(&m->tim[i]);
+@@ -3070,5 +3082,10 @@
+         qdev_prop_set_bit(DEVICE(&m->tim_more[i]), "ccr-wraps", true);
+         qdev_prop_set_uint64(DEVICE(&m->tim_more[i]), "clock-frequency",
++                             m->z502 ? Z502_MCU_HZ :
+                              m->zf_clocks ? 16000000 : z63_stm32_tim_more[i].hz);
++        if (m->z502 && !strcmp(z63_stm32_tim_more[i].name, "tim10")) {
++            qdev_prop_set_uint32(DEVICE(&m->tim_more[i]), "cc-min-ns",
++                                 Z502_TIM10_MIN_NS);
++        }
+         sbd = SYS_BUS_DEVICE(&m->tim_more[i]);
+         if (!sysbus_realize(sbd, errp)) {
+@@ -3186,6 +3203,7 @@
+     armv7m_load_kernel(m->armv7m.cpu, image, Z63_STM32_FLASH_BASE,
+                        Z63_STM32_FLASH_SIZE);
+-    error_report("Z63_STM32: STM32F469-class MCU running '%s' (fixed 180 MHz, "
+-                 "ready bits follow enables; see nikon-z63-stm32.h)", image);
++    error_report("Z63_STM32: STM32F469-class MCU running '%s' (%u Hz, "
++                 "ready bits follow enables; see nikon-z63-stm32.h)",
++                 image, clock_get_hz(m->sysclk));
+ }
+
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -4342,4 +4342,17 @@
+         sum += f[i];
+     }
++    /* Called only at a 128-word boundary. Never log Z50II payloads. */
++    if (l->mcu->z502) {
++        if (!getenv("Z502_TRACE_FRAMES")) {
++            return;
++        }
++        error_report("Z502_FRAME dir=%s bytes=256 spi=%u sio=%u "
++                     "family=%u route=%u kind=%u len=%u count=%u index=%u "
++                     "sum=%s",
++                     dir ? "EX->EG" : "EG->EX", l->spi_inst + 1, l->sio_inst,
++                     f[0], f[1], f[8], len, f[0xfc], f[0xfd],
++                     (uint8_t)~sum == f[0xff] ? "ok" : "BAD");
++        return;
++    }
+     if (!l->kinds) {
+         l->kinds = g_hash_table_new(NULL, NULL);
+@@ -5111,4 +5124,6 @@
+     }
+     if (s->mcu_image) {
++        s->real_mcu.z502 = object_dynamic_cast(
++            OBJECT(machine), MACHINE_TYPE_NAME("nikon-z502-c103")) != NULL;
+         s->real_mcu.zf_clocks = object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf"));
+         Chardev *mcu_serial[6] = { NULL };
+--- a/hw/arm/nikon-z63-z9lab.c
++++ b/hw/arm/nikon-z63-z9lab.c
+@@ -23024,9 +23024,7 @@
+     uint32_t bits = ((live & 2) ? 0x20000000 : 0) |
+                     ((live & 0x10000) ? 0x40000000 : 0);
+-    bool combined = s->raw_pipeline_model && s->engine1543_active[0] &&
+-                    s->engine151_active[1] && s->engine1518[2].config[0x30 / 4];
+
+     bits &= s->engine_150c_init[0x20c / 4] & ~s->raw_primary_pending;
+-    if (!b->frame_end || combined || !bits) {
++    if (!b->frame_end || !bits) {
+         return;
+     }
+--- a/include/hw/timer/stm32f2xx_timer.h
++++ b/include/hw/timer/stm32f2xx_timer.h
+@@ -87,4 +87,5 @@
+     bool ccr_wraps;             /* "ccr-wraps": see stm32f2xx_timer_oc() */
+     uint8_t ccr_wraps_named;    /* channels that have used it, for the log */
++    uint32_t cc_min_ns;         /* per-device compare alarm floor */
+     bool cc_min_named;          /* held to STM32F2XX_CC_MIN_NS, logged */
+     qemu_irq irq;
+--- a/hw/timer/stm32f2xx_timer.c
++++ b/hw/timer/stm32f2xx_timer.c
+@@ -199,6 +199,7 @@
+     if (best) {
+         int64_t at = stm32f2xx_ticks_to_ns(s, now_t + best);
+-
+-        if (at - s->cc_seen_ns < STM32F2XX_CC_MIN_NS) {
++        uint32_t min_ns = MAX(s->cc_min_ns, STM32F2XX_CC_MIN_NS);
++
++        if (at - s->cc_seen_ns < min_ns) {
+             if (!s->cc_min_named) {
+                 g_autofree char *path = object_get_canonical_path(OBJECT(s));
+@@ -208,11 +209,11 @@
+                             "(ARR %u PSC %u CCR %u/%u/%u/%u DIER 0x%x CCMR "
+                             "0x%x/0x%x, %" PRIu64 " Hz); interrupts held to "
+-                            "one per %d ns from here on",
++                            "one per %u ns from here on",
+                             path, at - s->cc_seen_ns, s->tim_arr, s->tim_psc,
+                             s->tim_ccr1, s->tim_ccr2, s->tim_ccr3, s->tim_ccr4,
+                             s->tim_dier, s->tim_ccmr1, s->tim_ccmr2,
+-                            s->freq_hz, STM32F2XX_CC_MIN_NS);
++                            s->freq_hz, min_ns);
+             }
+-            at = s->cc_seen_ns + STM32F2XX_CC_MIN_NS;
++            at = s->cc_seen_ns + min_ns;
+         }
+         timer_mod(s->cc_timer, at);
+@@ -626,4 +627,6 @@
+
+ static const Property stm32f2xx_timer_properties[] = {
++    DEFINE_PROP_UINT32("cc-min-ns", STM32F2XXTimerState,
++                       cc_min_ns, STM32F2XX_CC_MIN_NS),
+     DEFINE_PROP_BOOL("ccr-wraps", struct STM32F2XXTimerState, ccr_wraps,
+                      false),

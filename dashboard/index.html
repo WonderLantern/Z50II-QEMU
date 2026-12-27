@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nikon Z50II C1.03 QEMU — 项目进度看板</title>
+<style>
+  :root {
+    --bg: #0b1020; --panel: #131a2e; --panel-2: #1a233d; --border: #263252;
+    --text: #e6ecf8; --muted: #93a3c4; --accent: #4f8cff; --green: #22c55e;
+    --amber: #f59e0b; --red: #ef4444; --slate: #64748b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: radial-gradient(circle at top right, #162244, var(--bg) 55%);
+    color: var(--text); line-height: 1.5; padding: 24px;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 24px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: 0.2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px; font-size: 12px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); }
+  .pill strong { color: var(--text); }
+  .grid-kpi { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 22px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+  .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  .kpi-val { font-size: 28px; font-weight: 700; margin: 6px 0 8px; }
+  .bar-track { height: 10px; background: #0c1222; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s ease; background: linear-gradient(90deg, #3b82f6, #22c55e); }
+  .bar-fill.core { background: linear-gradient(90deg, #4f8cff, #38bdf8); }
+  .bar-fill.opt { background: linear-gradient(90deg, #8b5cf6, #ec4899); }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+  .tab-btn {
+    background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+    padding: 8px 16px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 600;
+  }
+  .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; align-items: center; }
+  .flt-btn {
+    background: var(--panel-2); color: var(--muted); border: 1px solid var(--border);
+    padding: 4px 12px; border-radius: 999px; cursor: pointer; font-size: 12px;
+  }
+  .flt-btn.active { border-color: var(--accent); color: #fff; background: rgba(79,140,255,0.2); }
+  .milestone { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; margin-bottom: 14px; overflow: hidden; }
+  .ms-head { padding: 14px 18px; cursor: pointer; display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; }
+  .ms-head:hover { background: rgba(255,255,255,0.02); }
+  .ms-title { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ms-dod { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .ms-right { min-width: 220px; text-align: right; }
+  .ms-meta { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .ms-body { border-top: 1px solid var(--border); padding: 10px 18px 14px; background: rgba(8,12,24,0.45); }
+  .task { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 10px 8px; border-bottom: 1px dashed rgba(255,255,255,0.07); }
+  .task:last-child { border-bottom: none; }
+  .task-id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: var(--accent); padding-top: 2px; min-width: 44px; }
+  .task-title { font-size: 14px; font-weight: 500; }
+  .task-note { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+  .st-done { background: rgba(34,197,94,0.16); color: #4ade80; border: 1px solid rgba(34,197,94,0.35); }
+  .st-in_progress { background: rgba(79,140,255,0.18); color: #60a5fa; border: 1px solid rgba(79,140,255,0.4); }
+  .st-blocked { background: rgba(239,68,68,0.18); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
+  .st-todo { background: rgba(148,163,184,0.12); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.28); }
+  .wk-chatgpt { background: rgba(16,185,129,0.16); color: #34d399; border: 1px solid rgba(16,185,129,0.35); }
+  .wk-deepseek { background: rgba(168,85,247,0.16); color: #c084fc; border: 1px solid rgba(168,85,247,0.35); }
+  .wk-gemini { background: rgba(56,189,248,0.16); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); }
+  .wk-coordinator { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.35); }
+  select.st-select { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; background: var(--panel-2); }
+  .guard-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .guard-bad { color: #fca5a5; font-size: 12px; margin-top: 6px; }
+  .guard-good { color: #86efac; font-size: 12px; margin-top: 6px; }
+  .hidden { display: none !important; }
+  .notice { font-size: 12px; color: var(--muted); margin-top: 16px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 id="proj-title"></h1>
+      <div class="sub" id="proj-sub"></div>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;" id="header-pills"></div>
+  </header>
+
+  <section class="grid-kpi" id="kpi-grid"></section>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="milestones">阶段进度与任务 (M0–M6)</button>
+    <button class="tab-btn" data-tab="guards">C1.02 避坑红线守卫</button>
+    <button class="tab-btn" data-tab="reuse">跨仓复用图谱</button>
+  </nav>
+
+  <section id="tab-milestones">
+    <div class="filters">
+      <span style="font-size:12px;color:var(--muted);">状态筛选：</span>
+      <button class="flt-btn active" data-filter="all">全部</button>
+      <button class="flt-btn" data-filter="in_progress">进行中</button>
+      <button class="flt-btn" data-filter="todo">待办</button>
+      <button class="flt-btn" data-filter="done">已完成</button>
+      <button class="flt-btn" data-filter="blocked">阻塞</button>
+    </div>
+    <div id="milestones-list"></div>
+  </section>
+
+  <section id="tab-guards" class="hidden">
+    <div class="guard-grid" id="guards-grid"></div>
+  </section>
+
+  <section id="tab-reuse" class="hidden">
+    <div class="card" style="padding:0;overflow:auto;">
+      <table>
+        <thead><tr><th>子系统</th><th>复用源</th><th>关键文件</th><th>复用策略</th><th>Z50II C1.03 差异点</th></tr></thead>
+        <tbody id="reuse-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="notice" id="mode-notice"></div>
+</div>
+<script>
+let STATE = {"stats": {"project": {"name": "Nikon Z50II C1.03 QEMU", "code": "z502-c103-qemu", "target_camera": "Nikon Z50II", "target_firmware": "C1.03 (Ver.01.03.d0)", "qemu_base": "QEMU 10.2.4 (3e0bcba1ca7d)", "primary_reference": "zf-qemu + z63-qemu + z8-qemu", "created_at": "2026-12-23", "updated_at": "2026-12-26", "baseline_estimate_days": {"mvp_m0_m2": "7-12", "core_m0_m5": "17-27", "full_m0_m6": "19-31"}}, "overall": {"total": 25, "counts": {"todo": 0, "in_progress": 1, "blocked": 0, "done": 24}, "percent": 96.0, "remaining_days_min": 0.7, "remaining_days_max": 1.3}, "core": {"total": 22, "counts": {"todo": 0, "in_progress": 0, "blocked": 0, "done": 22}, "percent": 100.0, "remaining_days_min": 0.0, "remaining_days_max": 0.0}, "current_milestone": "M6", "milestones": [{"id": "M0", "name": "前期准备、建仓与纯净启动骨架", "short_name": "M0 准备与启动", "category": "core", "estimate_days_min": 2, "estimate_days_max": 3, "dod": "固件/NOR 校验切分工具通过；WSL 一键构建 nikon-z502-c103；4 核 RTOS+Linux 无未建模停机启动；z63log 可输出原厂日志。", "total": 6, "counts": {"todo": 0, "in_progress": 0, "blocked": 0, "done": 6}, "percent": 100.0, "tasks": [{"id": "M0-1", "title": "建立独立 Git 仓库、.gitignore、AGENTS.md 与防泄密/自检守卫", "status": "done", "owner": "infra", "notes": "已完成 z502-c103-qemu 初始化与防踩坑纪律落盘", "recommended_worker": "coordinator"}, {"id": "M0-2", "title": "编写 C1.02 避坑复盘、跨仓复用图谱与 M0-M6 路线图文档", "status": "done", "owner": "docs", "notes": "docs/LESSONS-FROM-C102.md, REUSE-MAP.md, ROADMAP.md", "recommended_worker": "coordinator"}, {"id": "M0-3", "title": "实现固件指纹校验 + 128 MiB NOR 只读切分工具并实测产出 loader/snor_user", "status": "done", "owner": "tools", "notes": "已实测通过：4模块+BootROM+128MiB NOR 全部校验通过，已提取 loader 与 38.5MiB SNOR_USER 到 .local/inputs/", "recommended_worker": "coordinator"}, {"id": "M0-4", "title": "实现 CLI 进度条与 Web/静态项目管理面板并完成离线单测", "status": "done", "owner": "tools", "notes": "已完成 CLI 进度条、Web 可交互看板、静态 HTML 导出及离线单测", "recommended_worker": "coordinator"}, {"id": "M0-5", "title": "移植 zf-qemu/tools/build.py 与最小模块化 nikon-z502-c103 板级并完成 WSL 构建", "status": "done", "owner": "qemu", "notes": "WSL 离线构建 QEMU 10.2.4、qemu-img 和 libinsn.so 通过。QMP 核验 4×A53 + M4 及复位入口，短时 TCG 计数证实 CPU0 和 CPU4 执行。四核冷启动与 z63log 由 M0-6 验收。", "recommended_worker": "chatgpt"}, {"id": "M0-6", "title": "打通 C1.03 EG+Loader+SNOR_USER+NAND/Linux 四核冷启动并移植 z63log 插件", "status": "done", "owner": "qemu", "notes": "四核冷启动+Linux 4.14.313 BusyBox 156行串口输出(0 unmodeled)+NAND灌装(0x411531f8)+z63log-c103(11097行日志)全通", "recommended_worker": "deepseek"}]}, {"id": "M1", "name": "真实 STM32F4 机身 MCU 联仿", "short_name": "M1 真 MCU 联仿", "category": "core", "estimate_days_min": 3, "estimate_days_max": 5, "dod": "不依赖任何 guest_writes 或伪应答，ex2295_010300.bi 与 EXPEED 完成双向 256B 帧握手；QMP 按键/拨盘/模式盘/快门两段触点被原厂固件正确消费。", "total": 4, "counts": {"todo": 0, "in_progress": 0, "blocked": 0, "done": 4}, "percent": 100.0, "tasks": [{"id": "M1-1", "title": "反汇编核对 ex2295_010300.bi 与 EG 间 GPIO/SPI/EXTI 连线（生成 mcu-wires）", "status": "done", "owner": "re", "notes": "全部6条mcu-wires实证闭合(B14=a3:2+E3=a3:3+D12=a4:3+G6=a4:7+F4=a3:12+D7=a3:7)+双通道mcu-spi-peer=1:0+4:1", "recommended_worker": "deepseek"}, {"id": "M1-2", "title": "挂接 STM32F4 (-smp 4,maxcpus=5) 并跑通 EX↔EG 开机双向 256B 帧握手", "status": "done", "owner": "qemu", "notes": "补丁0058(50MHz/TIM10/M4局部复位)合入，真实EX↔EG双向256B握手3次实测全通(59/687, 59/666, 55/677)", "recommended_worker": "chatgpt"}, {"id": "M1-3", "title": "核对 Z50II I2C 按键矩阵、模式盘、前后拨盘、快门触点与 RTC/IMU 映射", "status": "done", "owner": "qemu", "notes": "开关表0x0804F630(66行/29启用)、10直连GPIO、双拨盘D1/D2、9段ADC模式盘与I2C1(4设备)静态核对完成(25/25 PASS)", "recommended_worker": "deepseek"}, {"id": "M1-4", "title": "验证 QMP 按键与半按/全按输入使相机自然进入拍摄就绪态", "status": "done", "owner": "verify", "notes": "PF 4x5矩阵(行PF1-4/列PF7-11)+直连引脚全表实证；released+poweron(PC5=0)下QMP mcu-keys full实测清除启动Err进入正常拍摄HUD(7c384d46984d)；纯规格表已交ChatGPT接力", "recommended_worker": "deepseek"}]}, {"id": "M2", "name": "显示输出（LCD/EVF）、菜单交互与触控", "short_name": "M2 显示与菜单", "category": "core", "estimate_days_min": 2, "estimate_days_max": 4, "dod": "冷启动稳定渲染原厂取景 HUD；MENU 全部标签页可完整遍历并修改设置；触控与 EVF/LCD 切换正常；三次独立冷启动 100% 复现。", "total": 3, "counts": {"todo": 0, "in_progress": 0, "blocked": 0, "done": 3}, "percent": 100.0, "tasks": [{"id": "M2-1", "title": "移植 2D 图形引擎、NoC 跨窗与 scanout 管线，适配 Z50II 面板几何", "status": "done", "owner": "qemu", "notes": "GFX 0061+DISP5哨兵合入，默认6线GPIO+1:0+4:1；3次冷启动均稳定渲染720x480原厂错误页(0 unmodeled)", "recommended_worker": "chatgpt"}, {"id": "M2-2", "title": "接入 LCD/EVF 切换、眼传感器与后屏触控（QMP touch）", "status": "done", "owner": "qemu", "notes": "Z50II PF 4x5矩阵+mcu-keys+默认释放电平(2d06bde)与FT5x 0x38触控(720x480)+Zf同型眼传感器(bank3/0x38+GPIO3.13)(284536c)全部合入；实测触控点按0x02/0x03、眼传感器near/far、0 NACK、0 unmodeled，check_project 38/38 PASS", "recommended_worker": "chatgpt"}, {"id": "M2-3", "title": "完成菜单全标签遍历、d3/d6 设置修改与三次独立冷启动回归验证", "status": "done", "owner": "verify", "notes": "M2-3g启用Z50II双输出scanout与DISP_1B(INTID 101)(4983cdd)，m2_menu_regression.py连续2轮全绿退出0(3/3冷启动、7/7菜单、USB触控与退出、i菜单、4xDISP绕回、眼感近远LCD重绘)，0 NACK/0 UNMODELLED/0 Z63_STOP，M2 100%关门", "recommended_worker": "gemini"}]}, {"id": "M3", "name": "DX 实时取景（Live View）与虚拟 SD 存储", "short_name": "M3 取景与 SD 卡", "category": "core", "estimate_days_min": 3, "estimate_days_max": 5, "dod": "5600x3728 合成 Bayer 实时取景持续刷新（含 DISP/直方图）；合成 Z 镜头挂载正常；原厂菜单格式化 4 GiB 虚拟 SD 卡成功且重启可识别。", "total": 3, "counts": {"todo": 0, "in_progress": 0, "blocked": 0, "done": 3}, "percent": 100.0, "tasks": [{"id": "M3-1", "title": "移植合成 DX (5600x3728 14-bit RGGB) Bayer 生成器与实时取景帧完成链", "status": "done", "owner": "qemu", "notes": "DX 5600x3728 14-bit RGGB生成器+几何头+z502-dx-sensor.patch接入并全量回归通过(831083f：sensor_z502 2/2, smoke 5/5, still 5/5, sd 3/3, inputs PASS, check_project 37/37)", "recommended_worker": "chatgpt"}, {"id": "M3-2", "title": "移植 nikon-zf-sd.h（0x17820000/0x17828200）适配 Z50II 单 SD 槽与 EXS 卡检测", "status": "done", "owner": "qemu", "notes": "单槽SDHCI(0x17820000 INTID 132)+EXS 0x17a0000c卡检测合入，WSL 1996/1996构建，sd_z502.py 3/3 PASS", "recommended_worker": "gemini"}, {"id": "M3-3", "title": "接入合成 Z 卡口镜头（lens=on）并验收菜单格式化 SD 卡 + 实时取景稳定运行", "status": "done", "owner": "verify", "notes": "M3-4l(ff4e059)将Z50II镜头引脚改为PG0低有效检测+PB11/PA9高有效供电，m3_lens_sd_lv.py退出0：DX 5600x3728 RGGB14彩条+4xDISP+4 GiB原厂格式化(NIKON Z50_2,2192块)+带卡重启+冷启223/重启200有效镜头帧，0 UNMODELLED/0 Z63_STOP/0 NACK，全回归PASS，M3 100%关门", "recommended_worker": "gemini"}]}, {"id": "M4", "name": "普通单张/连拍拍照闭环（JPG + HE NEF）", "short_name": "M4 JPG与HE拍图", "category": "core", "estimate_days_min": 3, "estimate_days_max": 5, "dod": "纯原厂流程连续拍摄 3 张 JPG 及 3 张普通 HE NEF 落盘至虚拟 SD 卡；停机导出后独立解码器完整解出 5600x3728 14-bit 像素与预览，零误差且拍后正常回取景。", "total": 3, "counts": {"todo": 0, "in_progress": 0, "blocked": 0, "done": 3}, "percent": 100.0, "tasks": [{"id": "M4-1", "title": "打通快门全按采集提交与 JPEG 拍照落盘（DCIM/xxxNZ502/DSC_xxxx.JPG）", "status": "done", "owner": "qemu", "notes": "M4全通关门(a2d05e0)：启用engine150c_bit6_model+video_header_stop_model并放行0x700f拍后停流，消除0x40e5b068双1500ms超时与邮箱倒置；m4_he_still.py 59s连拍3张MPF 3图JPEG(DSC_7826..7828.JPG各518,032 B, Pillow解码PASS)且每拍后Live View正常恢复(engine150c.active=0x3f5f, 0 Err, 0 Z63_POWER)，详见docs/evidence/M4-final-3jpg-3he-nef.md", "recommended_worker": "chatgpt"}, {"id": "M4-2", "title": "打通 HE 编码后端（TENC/TDEC 0x1fb）与原厂 NEF Writer 写卡闭环", "status": "done", "owner": "qemu", "notes": "M4全通关门(a2d05e0)：C++17 HE编码器(5级sig_bytes=12)+0x152c HE FIFO+SD NoC group12 8对窗+11段RAMDMP全部合入并干净重编QEMU 10.2.4；连拍落盘3张完整14-bit TicoRAW HE NEF(DSC_7826..7828.NEF各8,299,008 B, RAW净荷7,828,480 B, 3预览)，HE=3/ACK=3/STOP ACK=3", "recommended_worker": "gemini"}, {"id": "M4-3", "title": "适配离线卡导出与独立解码审计脚本，验收连续 3 张 HE NEF 零误差解码", "status": "done", "owner": "verify", "notes": "M4全通关门(a2d05e0)：3对DSC_7826..7828 JPG+NEF通过audit_media_c103.py --require-nef-pixels外部14-bit独立像素解码(exit 0)；audit_m4_final_patches --strict 7/7 PASS，5组WSL回归与Windows check_project.py 325项全绿PASS", "recommended_worker": "chatgpt"}]}, {"id": "M5", "name": "C1.03 插件回归测试床（C15/C30 预拍 + 电量 HUD）", "short_name": "M5 插件回归床", "category": "core", "estimate_days_min": 3, "estimate_days_max": 5, "dod": "加载已验证的 C1.03 V1.1 合体插件镜像：画面正常显示四模电量百分比 HUD；C15/C30 15+3 RAW-only 预拍输出 18 张独立可解码 NEF、0 张独立 JPG，异常边界（提前全按/半按取消/回卷）零泄漏。", "total": 3, "counts": {"todo": 0, "in_progress": 0, "blocked": 0, "done": 3}, "percent": 100.0, "tasks": [{"id": "M5-1", "title": "支持外挂补丁 EG 镜像（--eg-patch 校验）与电池数据源仿真（对接 v18 电量 HUD）", "status": "done", "owner": "qemu", "notes": "D13=1+满电SPI4电池替身(100%/8200mV，无充电锁定，正常进HUD)+Sensor-IF 0x1508004c/0x58只读返回0+eg_patch_check.py全通(af99e66)", "recommended_worker": "chatgpt"}, {"id": "M5-2", "title": "打通原厂 stock C15/C30 预拍连拍时序与虚拟时钟推进", "status": "done", "owner": "qemu", "notes": "M5-2全通关门：合入HSFC内部端口契约(M5-2b)、C15内部端口/TENC/TDEC/1510/15e2全链路(6102a73, M5-2c)与C30连续流bank 0/1乒乓换槽修复(M5-2d)；干净重编QEMU 10.2.4(1997/1997, cache 5cfbb2a6d74060d0)实测原厂C15落盘23张518,032B MPF JPEG、原厂C30落盘45张518,032B MPF JPEG，拍后150c=0x3f5f/DX HUD=True/PRE=True全恢复且0 UNMODELLED/0 Z63_STOP/0 Z63_POWER，M4三连拍JPG+HE NEF回归全绿", "recommended_worker": "chatgpt"}, {"id": "M5-3", "title": "运行 V1.1 合体插件端到端回归（1+1 → 3+1 → 15+3 + 取消/回卷边界）", "status": "done", "owner": "verify", "notes": "M5-3全通关门(59872c9, docs/evidence/M5-3e-v11-e2e-acceptance.md)：修复qemu/z502-sd.patch NoC group12 0x8e0000000跨窗边界与audit_media_c103 RAW-only占位SubIFD，干净重编QEMU 10.2.4(cache 0f5cb62ac44fb83c)；实测V1.1合体插件(eg_v11.bi, 零guest_writes)在C15 15+3精确落盘18 NEF/0 JPG(18/18外部14-bit HE解码PASS)、cancel(0/0)、early-full(9/0)、wrap(9/0)与C30 15+3(21/0)/cancel(0/0)/early-full(1/0)/wrap(21/0)全绿，m5_v11_full_verify输出M5_DOD_PASS(Privacy Leak Gate 0泄漏)，v18拍照LCD/EVF双模HUD PASS(录像拨杆映射缺口已记录于M5-3c)，C15原厂(23 JPG)与M4(3对JPG+NEF)回归全绿，核心里程碑M0-M5 100%达成", "recommended_worker": "gemini"}]}, {"id": "M6", "name": "交互式 WebUI 相机面板与可选外设扩展", "short_name": "M6 WebUI与扩展", "category": "optional", "estimate_days_min": 2, "estimate_days_max": 4, "dod": "本地浏览器控制面板可实时看 LCD/EVF、点机身按键与触控、导出 SD 卡照片并查看固件日志；自动化合同测试可一键跑通。", "total": 3, "counts": {"todo": 0, "in_progress": 1, "blocked": 0, "done": 2}, "percent": 66.7, "tasks": [{"id": "M6-1", "title": "移植 zf-qemu WebUI（gui.html / gui_server.py），适配 Z50II 按键与取景布局", "status": "done", "owner": "ui", "notes": "WebUI 3FPS/触控/按键/眼感应/SD导出/E2E+Z50II 9档模式拨盘(/api/mode, 80e4007, 14单测PASS)全部合入", "recommended_worker": "chatgpt"}, {"id": "M6-2", "title": "建立自动化冒烟测试脚本（冷启动 + 菜单 + 单拍 + 导出校验）", "status": "done", "owner": "verify", "notes": "run_smoke_suite.py已支持--tag过滤并注册m5_v18_hud_live(adef29e,6单测PASS)", "recommended_worker": "chatgpt"}, {"id": "M6-3", "title": "（按需）扩展回放解码、USB/IP PTP 或录像链路", "status": "in_progress", "owner": "qemu", "notes": "c8f28c3已合入WebUI M4/M5拍照计数条(D980/HE/JPEG)、DCIM JPG/NEF配对分类与防路径穿越单文件下载(test_webui 23/23 + e2e --contract-only PASS)；此前已合入worktree_audit/parse_z63log/release_bundle/camera_macro/verify_all_pipelines；当前全力冲刺M5收官", "recommended_worker": "deepseek"}]}], "pitfall_guards": [{"id": "G1", "title": "拒绝单文件大泥球", "c102_failure": "nikon-z502-c102.c 膨胀到 14,528 行且主仓与隔离树割裂", "c103_rule": "严格按 zf-qemu / z63-qemu 拆分 qemu/hw/arm/nikon-z502-*.h，板级文件 <200 行", "active": true}, {"id": "G2", "title": "真 STM32F4 MCU 联仿", "c102_failure": "手写伪 MCU 协议与数十个 L2 开关，38 天仍未过 GuiMsEv1 状态门", "c103_rule": "直接挂载 ex2295_010300.bi (-smp 4,maxcpus=5) 跑真实 Cortex-M4 固件", "active": true}, {"id": "G3", "title": "TCG 插件日志替代 GDB 断点海", "c102_failure": "重型 GDB 单步导致 180s 慢跑频繁超时且扰动中断时序", "c103_rule": "优先移植 z63log / z63watch / z63ftrace 直接采集原厂日志与调用栈", "active": true}, {"id": "G4", "title": "未知 MMIO 零猜测停机", "c102_failure": "大量 diagnostic_only 开关与 guest_writes 混淆了真实进度", "c103_rule": "未建模 MMIO 一律停机打印 PC；所有 DECLARED 替身必须标注固件地址依据", "active": true}, {"id": "G5", "title": "完整 128 MiB NOR 与真实 SNOR_USER", "c102_failure": "碎片 NOR 含 9 处空洞且缺完整 SNOR_USER，导致启动/采集参数缺失", "c103_rule": "直接从真机 nor-full-before.bin 只读切分完整 loader 与 0x2680000B SNOR_USER 到 .local/", "active": true}, {"id": "G6", "title": "单一数据源进度与零私密入库", "c102_failure": "多份文档手工维护矛盾百分比，验收口径混乱", "c103_rule": "project/roadmap.json 为唯一进度源；check_project.py 强制拦截二进制泄密与漂移", "active": true}], "reuse_matrix": [{"subsystem": "板级骨架与构建器", "source_repo": "zf-qemu", "source_files": "qemu/hw/arm/nikon-zf.c, tools/build.py", "strategy": "直接借鉴 45 行子类化模式与离线 QEMU 10.2.4 集成构建器", "z502_diff": "板级命名为 nikon-z502-c103，更新固件指纹与 mcu-wires 引脚映射"}, {"subsystem": "机身 MCU (STM32F4)", "source_repo": "z63-qemu (2587125) / zf-qemu", "source_files": "nikon-z63-stm32.h, nikon-z63-mcu.h, z63 patch 0058 (50MHz/TIM10/M4 reset)", "strategy": "完整复用 Cortex-M4 核心、SPI 帧链，并合入 z63-qemu 11/29 补丁 0058", "z502_diff": "加载 ex2295_010300.bi，核对 Z50II GPIO 握手与 I2C 按键/拨盘矩阵"}, {"subsystem": "NOR / NAND / Linux CPU3", "source_repo": "z63-qemu / zf-qemu", "source_files": "nikon-z63-nor.h, nikon-z63-nand.h, z63-tools/nand_provision.py, li_debug_console.py", "strategy": "复用 SNOR_USER 0x2680000 映射与 NAND 自动灌装脚本", "z502_diff": "使用 C1.03 完整切分的 loader/snor_user 与 li2295_0103d0.bi"}, {"subsystem": "显示 / 2D 图形 / 触控", "source_repo": "z63-qemu (2587125) / zf-qemu", "source_files": "nikon-z63-gfx.h, display.h, scanout.h, touch.h, z63 patch 0061 (GFX op2)", "strategy": "复用 2D 绘制引擎、NoC 跨窗与 scanout，合入补丁 0061 修复 op2/第5 DISP", "z502_diff": "核对 Z50II LCD/EVF 分辨率与眼传感器/翻转屏开关"}, {"subsystem": "单槽 SD 存储 (FAT32)", "source_repo": "zf-qemu / z8-qemu (d50b07d)", "source_files": "nikon-zf-sd.h, nikon-zf-sd-mode3.h, qemu/hw/sd/*, z8 exs-trace (0x17a00044)", "strategy": "直接复用 0x17820000 / 0x17828000 / 0x17828200 控制器与 FAT32 后端", "z502_diff": "Z50II 为单 SD 槽（关闭第二槽映射，核对 INTID 与 0x17a00000 EXS 检测）"}, {"subsystem": "DX 传感器 / HE / NEF 审计", "source_repo": "zf-qemu / z63 (0059-0060) / z8-qemu / YCX81", "source_files": "nikon-z9-d980.h, tenc/tdec.h, z63 patches 0059-0060, z8 audit_he_nef.py", "strategy": "复用 Bayer/D980/HE 后端，合入 z63 拍照准入与拍后取景恢复修复", "z502_diff": "传感器尺寸改为 DX 5600x3728 14-bit RGGB，核对 C1.03 读出描述符"}, {"subsystem": "TCG 日志插件与调试工具", "source_repo": "z63-qemu", "source_files": "z63-tools/plugins/z63log.c, z63watch.c, z63ftrace.c", "strategy": "直接移植并在 C1.03 绑定原厂 log 函数地址，替代 GDB 断点海", "z502_diff": "更新 C1.03 EG/LI/EX 日志符号地址"}, {"subsystem": "WebUI 桌面交互控制", "source_repo": "zf-qemu", "source_files": "zf_qemu/gui.html, gui_server.py, runtime.py, qmp.py, media.py", "strategy": "复用 localhost Web 控制台、3 FPS 画面推流与卡文件导出", "z502_diff": "替换 Z50II 机身键位布局与传感器分辨率预设"}, {"subsystem": "C1.03 逆向符号与插件资产", "source_repo": "z502-precapture-c103", "source_files": "symbols/z50ii-c103.json, releases/v1.1-combo-c15c30-battv18-20261215/", "strategy": "直接作为 M5 回归测试目标与 C15/TDEC/电池 HUD 地址权威字典", "z502_diff": "用于验证 QEMU 能否精准复现真机已验收的 V1.1 合体插件行为"}]}, "git": {"branch": "main", "commit": "59872c9 Merge m5/v11-e2e-acceptance: M5-3e V1.1 C15/C30 RAW-only E2E acceptance and SD NoC 0x8e fix", "dirty_files": 4}, "live": false};
+let currentFilter = 'all';
+const STATUS_LABEL = { done: '已完成', in_progress: '进行中', blocked: '阻塞', todo: '待办' };
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function render() {
+  const { stats, git, live } = STATE;
+  const p = stats.project;
+  document.getElementById('proj-title').textContent = `${p.name} 项目进度面板`;
+  document.getElementById('proj-sub').textContent =
+    `固件: ${p.target_firmware} · 底座: ${p.qemu_base} · 参考: ${p.primary_reference} · 更新于 ${p.updated_at}`;
+
+  document.getElementById('header-pills').innerHTML = `
+    <span class="pill">分支 <strong>${esc(git.branch)}</strong></span>
+    <span class="pill">提交 <strong>${esc(git.commit)}</strong></span>
+    <span class="pill">未提交变动 <strong>${git.dirty_files}</strong></span>
+    <span class="pill">模式 <strong>${live ? '在线可编辑 (localhost)' : '离线静态快照'}</strong></span>
+  `;
+
+  const c = stats.core, o = stats.overall;
+  document.getElementById('kpi-grid').innerHTML = `
+    <div class="card">
+      <div class="kpi-label">核心主线进度 (M0–M5)</div>
+      <div class="kpi-val">${c.percent.toFixed(1)}%</div>
+      <div class="bar-track"><div class="bar-fill core" style="width:${c.percent}%"></div></div>
+      <div class="sub">${c.counts.done} / ${c.total} 完成 · ${c.counts.in_progress} 进行中 · ${c.counts.blocked} 阻塞</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">全项目进度 (含 M6 WebUI)</div>
+      <div class="kpi-val">${o.percent.toFixed(1)}%</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${o.percent}%"></div></div>
+      <div class="sub">${o.counts.done} / ${o.total} 完成</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">当前主攻阶段</div>
+      <div class="kpi-val">${esc(stats.current_milestone)}</div>
+      <div class="sub">按 M0 → M5 顺序推进，前置 DoD 达标后解锁下一阶段</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">核心剩余预估工期</div>
+      <div class="kpi-val">${c.remaining_days_min}–${c.remaining_days_max} 天</div>
+      <div class="sub">含 M6 剩余约 ${o.remaining_days_min}–${o.remaining_days_max} 天（1 人 + AI 协同）</div>
+    </div>
+  `;
+
+  const msHtml = stats.milestones.map(m => {
+    const filtered = m.tasks.filter(t => currentFilter === 'all' || t.status === currentFilter);
+    const optBadge = m.category === 'optional' ? '<span class="badge st-todo">可选</span>' : '';
+    const fillCls = m.category === 'optional' ? 'opt' : 'core';
+    const tasksHtml = filtered.length ? filtered.map(t => {
+      const ctrl = live
+        ? `<select class="st-select" onchange="updateTask('${esc(t.id)}', this.value)">
+             ${['todo','in_progress','blocked','done'].map(s => `<option value="${s}" ${t.status===s?'selected':''}>${STATUS_LABEL[s]}</option>`).join('')}
+           </select>`
+        : `<span class="badge st-${t.status}">${STATUS_LABEL[t.status]}</span>`;
+      const wk = t.recommended_worker || 'deepseek';
+      const wkLabel = { chatgpt: 'ChatGPT', deepseek: 'DeepSeek', gemini: 'Gemini', coordinator: '总控' }[wk] || wk;
+      return `
+        <div class="task">
+          <div class="task-id">${esc(t.id)}</div>
+          <div>
+            <div class="task-title">${esc(t.title)} <span class="badge wk-${esc(wk)}">${esc(wkLabel)}</span></div>
+            ${t.notes ? `<div class="task-note">${esc(t.notes)}</div>` : ''}
+          </div>
+          <div>${ctrl}</div>
+        </div>
+      `;
+    }).join('') : '<div class="sub" style="padding:8px;">当前筛选条件下无匹配任务。</div>';
+    return `
+      <div class="milestone">
+        <div class="ms-head" onclick="this.nextElementSibling.classList.toggle('hidden')">
+          <div>
+            <div class="ms-title">${esc(m.id)} · ${esc(m.name)} ${optBadge}</div>
+            <div class="ms-dod"><strong>DoD：</strong>${esc(m.dod)}</div>
+          </div>
+          <div class="ms-right">
+            <div class="ms-meta">${m.percent.toFixed(1)}% (${m.counts.done}/${m.total}) · 预计 ${m.estimate_days_min}–${m.estimate_days_max} 天</div>
+            <div class="bar-track"><div class="bar-fill ${fillCls}" style="width:${m.percent}%"></div></div>
+          </div>
+        </div>
+        <div class="ms-body">${tasksHtml}</div>
+      </div>
+    `;
+  }).join('');
+  document.getElementById('milestones-list').innerHTML = msHtml;
+
+  document.getElementById('guards-grid').innerHTML = stats.pitfall_guards.map(g => `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>${esc(g.id)} · ${esc(g.title)}</strong>
+        <span class="badge st-done">守卫启用</span>
+      </div>
+      <div class="guard-bad">✖ C1.02 教训：${esc(g.c102_failure)}</div>
+      <div class="guard-good">✔ C1.03 规则：${esc(g.c103_rule)}</div>
+    </div>
+  `).join('');
+
+  document.getElementById('reuse-tbody').innerHTML = stats.reuse_matrix.map(r => `
+    <tr>
+      <td><strong>${esc(r.subsystem)}</strong></td>
+      <td>${esc(r.source_repo)}</td>
+      <td><code>${esc(r.source_files)}</code></td>
+      <td>${esc(r.strategy)}</td>
+      <td>${esc(r.z502_diff)}</td>
+    </tr>
+  `).join('');
+
+  document.getElementById('mode-notice').textContent = live
+    ? '在线服务模式：下拉切换任务状态会直接写回 project/roadmap.json 并同步更新 dashboard/index.html。'
+    : '离线静态面板：运行 "python tools/dashboard.py --serve --port 8770" 可启用浏览器直接勾选更新，或用 "python tools/dashboard.py set <TASK_ID> <STATUS>"。';
+}
+
+async function updateTask(taskId, status) {
+  const resp = await fetch('/api/task', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ task_id: taskId, status })
+  });
+  if (!resp.ok) {
+    alert('更新失败: ' + await resp.text());
+    return;
+  }
+  STATE = await resp.json();
+  render();
+}
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const tab = btn.dataset.tab;
+    ['milestones','guards','reuse'].forEach(id => {
+      document.getElementById('tab-' + id).classList.toggle('hidden', id !== tab);
+    });
+  });
+});
+
+document.querySelectorAll('.flt-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.flt-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentFilter = btn.dataset.filter;
+    render();
+  });
+});
+
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+diff --git a/hw/arm/nikon-z502-stm32-rng.h b/hw/arm/nikon-z502-stm32-rng.h
+new file mode 100644
+index 0000000..18dfc60
+--- /dev/null
++++ b/hw/arm/nikon-z502-stm32-rng.h
+@@ -0,0 +1,83 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later
++ * Z50II C1.03 STM32F4 RNG at 0x50060800, reached from pc 0x0804456c
++ * during PC5 shutdown (M4-1k).  Standard STM32F4 register layout:
++ *   +0x00 RNG_CR  RNGEN bit2, IE bit3 (R/W)
++ *   +0x04 RNG_SR  DRDY bit0 while RNGEN is set (R); error flags are 0
++ *   +0x08 RNG_DR  deterministic non-zero pseudo-random word (R)
++ * Minimal: no clock gating, interrupt, error injection or ready latency.
++ */
++
++typedef struct Z502Stm32Rng {
++    MemoryRegion mr;
++    uint32_t cr;
++    uint32_t sr;
++    uint32_t state;
++} Z502Stm32Rng;
++
++static uint32_t z502_stm32_rng_next(Z502Stm32Rng *s)
++{
++    /* xorshift32 from a fixed non-zero seed: repeatable and never 0. */
++    uint32_t x = s->state;
++
++    x ^= x << 13;
++    x ^= x >> 17;
++    x ^= x << 5;
++    s->state = x;
++    return x;
++}
++
++static uint64_t z502_stm32_rng_read(void *opaque, hwaddr off, unsigned size)
++{
++    Z502Stm32Rng *s = opaque;
++
++    if (size != 4 || (off & 3) || off > 8) {
++        z63_stm32_stop("Z502_RNG", 0x50060800 + off, size, false, 0);
++        return 0;
++    }
++    if (off == 0) {
++        return s->cr;
++    }
++    if (off == 4) {
++        return s->sr | ((s->cr & 4u) ? 1u : 0u);
++    }
++    return z502_stm32_rng_next(s);
++}
++
++static void z502_stm32_rng_write(void *opaque, hwaddr off, uint64_t value,
++                                 unsigned size)
++{
++    Z502Stm32Rng *s = opaque;
++
++    if (size != 4 || (off != 0 && off != 4)) {
++        z63_stm32_stop("Z502_RNG", 0x50060800 + off, size, true, value);
++        return;
++    }
++    if (off == 0) {
++        if (value & ~0xcULL) {
++            z63_stm32_stop("Z502_RNG", 0x50060800 + off, size, true, value);
++            return;
++        }
++        s->cr = (uint32_t)value;
++    } else {
++        s->sr &= (uint32_t)value | ~0x60u;  /* error flags clear on zero */
++    }
++}
++
++static const MemoryRegionOps z502_stm32_rng_ops = {
++    .read = z502_stm32_rng_read,
++    .write = z502_stm32_rng_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 1, .max_access_size = 4 },
++};
++
++static void z502_stm32_rng_init(Z63Stm32 *mcu, Object *owner)
++{
++    Z502Stm32Rng *s = g_new0(Z502Stm32Rng, 1);
++
++    s->state = 0x9e3779b9u;
++    memory_region_init_io(&s->mr, owner, &z502_stm32_rng_ops, s,
++                          "z502-mcu-rng", 0x0c);
++    memory_region_add_subregion(&mcu->mem, 0x50060800, &s->mr);
++    error_report("Z502_RNG: STM32F4 CR/SR/DR at 0x50060800, minimal; "
++                 "deterministic DR (no host entropy)");
++}
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+index b9d679a..ba0d954 100644
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -584,6 +584,7 @@ static const hwaddr z63_dma_bases[Z63_DMA_BANKS] = {
+ #include "hw/arm/nikon-z63-regwindow.h"
+ #include "hw/arm/nikon-z63-z9lab.h"
+ #include "hw/arm/nikon-z63-stm32.h"
++#include "hw/arm/nikon-z502-stm32-rng.h"
+ #include "hw/arm/nikon-zf-rng.h"
+ #include "hw/arm/nikon-zf-ramdump.h"
+ #include "hw/arm/nikon-zf-gpio-input.h"
+@@ -5240,6 +5241,9 @@ static void z63_init(MachineState *machine)
+         if (s->real_mcu.z502 && s->z502_mode_adc_set) {
+             s->real_mcu.adc.input[0][1] = s->z502_mode_adc;
+         }
++        if (s->real_mcu.z502) {
++            z502_stm32_rng_init(&s->real_mcu, OBJECT(machine));
++        }
+         if (object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf"))) {
+             zf_rng_init(&s->real_mcu, OBJECT(machine));
+         }

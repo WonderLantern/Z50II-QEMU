@@ -1,0 +1,28 @@
+diff --git a/hw/arm/nikon-z63-display.h b/hw/arm/nikon-z63-display.h
+--- a/hw/arm/nikon-z63-display.h
++++ b/hw/arm/nikon-z63-display.h
+@@ -832,6 +832,9 @@
+         d->unit[i].irq = qdev_get_gpio_in(gic,
+                                           Z63_GIC_SPI(Z63_SPI_DISP_0 + i));
+-        if (i == 1 && object_dynamic_cast(owner, MACHINE_TYPE_NAME("nikon-zf"))) {
++        if (i == 1 &&
++            (object_dynamic_cast(owner, MACHINE_TYPE_NAME("nikon-zf")) ||
++             object_dynamic_cast(owner,
++                                 MACHINE_TYPE_NAME("nikon-z502-c103")))) {
+             d->unit[i].irq1 = qdev_get_gpio_in(gic, Z63_GIC_SPI(Z63_SPI_DISP_1B));
+         }
+         memory_region_init_io(&d->unit[i].region, owner, &z63_disp_win_ops,
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -5033,6 +5033,8 @@
+      * register meanings and for what it refuses to do. */
+     z63_scanout_init(&s->display, &s->scanout, s->scanout_dump,
+                      s->scanout_live);
+-    s->scanout.zf_outputs = object_dynamic_cast(
+-        OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf")) != NULL;
++    s->scanout.zf_outputs =
++        object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf")) ||
++        object_dynamic_cast(OBJECT(machine),
++                            MACHINE_TYPE_NAME("nikon-z502-c103"));
+     zf_scanout_panels_init(&s->scanout, s->scanout_live);

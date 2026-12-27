@@ -1,0 +1,65 @@
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -592,6 +592,7 @@
+ #include "hw/arm/nikon-zf-temperature.h"
+ #include "hw/arm/nikon-zf-display3e.h"
+ #include "hw/arm/nikon-zf-battery-standin.h"
++#include "hw/arm/nikon-z502-battery.h"
+ #include "hw/arm/nikon-z63-storage.h"
+ #include "hw/arm/nikon-z63-display.h"
+ #include "hw/arm/nikon-z63-scanout.h"
+@@ -4532,7 +4533,14 @@
+                          Z63_SPI_INST - 1);
+             continue;
+         }
+-        s->mcu_spi_link[spi - 1].battery.enabled = s->battery_standin;
++        if (s->real_mcu.z502) {
++            ZfBatteryStandin *battery = &s->mcu_spi_link[spi - 1].battery;
++
++            battery->enabled = s->battery_standin && spi == 4 && sio == 1;
++            battery->payload_word = z502_battery_full_word;
++        } else {
++            s->mcu_spi_link[spi - 1].battery.enabled = s->battery_standin;
++        }
+         s->mcu_spi_link[spi - 1].mcu = &s->real_mcu;
+         s->mcu_spi_link[spi - 1].sio = &s->sio;
+         s->mcu_spi_link[spi - 1].spi_inst = spi - 1;
+@@ -6775,8 +6783,12 @@
+ static void zf_prop_set_battery_standin(Object *obj, bool value, Error **errp)
+ {
+     NikonZ63State *s = NIKON_Z63(obj);
+-    if (!object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf")) || s->real_mcu_built) {
+-        error_setg(errp, "battery-standin requires Zf before native MCU initialization");
++    bool z502 = object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-z502-c103"));
++
++    if (s->real_mcu_built ||
++        (!z502 && !object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf")))) {
++        error_setg(errp, "battery-standin requires %s before native MCU initialization",
++                   z502 ? "Z50II C1.03" : "Zf");
+         return;
+     }
+     s->battery_standin = value;
+diff --git a/hw/arm/nikon-zf-battery-standin.h b/hw/arm/nikon-zf-battery-standin.h
+--- a/hw/arm/nikon-zf-battery-standin.h
++++ b/hw/arm/nikon-zf-battery-standin.h
+@@ -12,4 +12,5 @@
+     bool enabled;
+     uint8_t raw[256], wire[256];
+     uint64_t reports;
++    uint16_t (*payload_word)(unsigned offset, uint16_t raw);
+ } ZfBatteryStandin;
+@@ -34,8 +35,11 @@
+     s->raw[n] = s->wire[n] = raw;
+     s->raw[n + 1] = s->wire[n + 1] = raw >> 8;
+     if (at >= 4 && at < 60 && zf_battery_standin_selected(s)) {
+-        s->wire[n] = at == 4 ? 3 : 0;
+-        s->wire[n + 1] = 0;
++        uint16_t word = s->payload_word ? s->payload_word(n - 8, raw)
++                                        : (at == 4 ? 3 : 0);
++
++        s->wire[n] = word;
++        s->wire[n + 1] = word >> 8;
+     }
+     if (at == 127 && zf_battery_standin_selected(s)) {
+         unsigned old_sum = 0, wire_sum = 0;

@@ -1,0 +1,98 @@
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -866,6 +866,8 @@
+     struct Z63McuSpiLink *mcu_spi_link;   /* the bridges, when mcu-spi-peer= */
+     Z63Stm32 real_mcu;           /* the MCU itself, when mcu_image is set */
+     bool real_mcu_built;
++    bool z502_mode_adc_set;
++    uint16_t z502_mode_adc;      /* ADC1 CH1 input staged before MCU init */
+     bool storage_caps_stub;      /* SD capability words, declared values */
+     bool gfx_skip_unmodelled;    /* nikon-z63-gfx.h, skip_unmodelled */
+     char *scanout_dump;          /* host-side PPM of the scanout */
+@@ -5235,6 +5237,9 @@
+         z63_stm32_init(&s->real_mcu, OBJECT(machine), s->mcu_image, mcu_serial,
+                        &error_fatal);
+         s->real_mcu_built = true;
++        if (s->real_mcu.z502 && s->z502_mode_adc_set) {
++            s->real_mcu.adc.input[0][1] = s->z502_mode_adc;
++        }
+         if (object_dynamic_cast(OBJECT(machine), MACHINE_TYPE_NAME("nikon-zf"))) {
+             zf_rng_init(&s->real_mcu, OBJECT(machine));
+         }
+@@ -6727,6 +6732,17 @@
+     s->touch_points = g_strdup(value);
+ }
+ 
++static void z502_set_mode_adc(NikonZ63State *s, uint16_t sample)
++{
++    if (s->real_mcu_built) {
++        s->real_mcu.adc.input[0][1] = sample;
++    } else {
++        /* STM32 construction initializes every channel to midscale. */
++        s->z502_mode_adc_set = true;
++        s->z502_mode_adc = sample;
++    }
++}
++
+ static void z63_prop_set_mcu_keys(Object *obj, const char *value,
+                                   Error **errp)
+ {
+@@ -6734,10 +6750,14 @@
+ 
+     if (object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-z502-c103"))) {
+         uint32_t held;
+-
+-        if (!z502_keys_parse(value, &held)) {
++        int mode_adc;
++
++        if (!z502_controls_parse(value, &held, &mode_adc)) {
+             error_setg(errp, "mcu-keys: invalid Z50II key list '%s'", value);
+             return;
++        }
++        if (mode_adc != Z502_MODE_UNCHANGED) {
++            z502_set_mode_adc(s, mode_adc);
+         }
+         if (s->real_mcu_built) {
+             z502_stm32_set_keys(&s->real_mcu, held);
+@@ -7253,13 +7273,30 @@
+ 
+ static char *zf_prop_get_mode_adc(Object *obj, Error **errp)
+ {
+-    return g_strdup_printf("%u", NIKON_Z63(obj)->real_mcu.adc.input[0][1]);
++    NikonZ63State *s = NIKON_Z63(obj);
++
++    if (!s->real_mcu_built && s->z502_mode_adc_set) {
++        return g_strdup_printf("%u", s->z502_mode_adc);
++    }
++    return g_strdup_printf("%u", s->real_mcu.adc.input[0][1]);
+ }
+ 
+ static void zf_prop_set_mode_adc(Object *obj, const char *value, Error **errp)
+ {
+     NikonZ63State *s = NIKON_Z63(obj);
+     unsigned level;
++
++    if (object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-z502-c103"))) {
++        int sample = z502_mode_adc_parse(value, strlen(value));
++
++        if (sample == Z502_MODE_UNCHANGED) {
++            error_setg(errp, "mcu-mode-adc expects ADC1 channel1 sample 0..4095");
++            return;
++        }
++        z502_set_mode_adc(s, sample);
++        return;
++    }
++
+     if (!object_dynamic_cast(obj, MACHINE_TYPE_NAME("nikon-zf")) || !s->real_mcu_built) {
+         error_setg(errp, "mcu-mode-adc requires a running native Zf MCU");
+         return;
+@@ -7952,7 +7989,7 @@
+         "Read-only Zf SPI2 segment RAM, two digits/one decimal/unknown auxiliary bit and CS/DISP; no value injection");
+     object_class_property_add_str(oc, "mcu-mode-adc", zf_prop_get_mode_adc, zf_prop_set_mode_adc);
+     object_class_property_set_description(oc, "mcu-mode-adc",
+-        "Zf own ADC1ch1 electrical input 0..4095; native conversion/debounce/report, physical mode names not assumed");
++        "Zf (runtime) and Z50II (startup or runtime) ADC1 channel 1 input 0..4095");
+     object_class_property_add_str(oc, "mcu-rotary", zf_prop_get_rotary, zf_prop_set_rotary);
+     object_class_property_set_description(oc, "mcu-rotary",
+         "Zf aggregate matrix row0/2/5 electrical contact mask (1=open); separate native dial position tables; =open disables");

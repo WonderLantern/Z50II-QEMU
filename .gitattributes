@@ -1,0 +1,2 @@
+# WSL applies patches against LF-only Git archives.
+qemu/** text eol=lf
