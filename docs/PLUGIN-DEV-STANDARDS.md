@@ -41,10 +41,11 @@ python tools/zplugin_to_patchmap.py --input <pkg.zplugin> --base <stock_eg.bi> -
 python tools/zplugin_to_patchmap.py --input <pkg.zplugin> --base <stock_eg.bi> --summary --max-nor-units 20
 
 # 2) 用同一份 .zplugin 一键拉起 QEMU + WebUI（自动生成隔离副本，不污染原厂镜像与 seed NAND）
-python tools/launch_z502.py --zplugin <pkg.zplugin>
+#    务必带上 --dx-pattern colorbars --battery-standin（否则停在等待帧、MCU 按键不响应），WSL 下 QMP 套接字放 /tmp
+wsl.exe --exec python3 tools/launch_z502.py --config .local/config.json --lens --battery-standin --dx-pattern colorbars --mode M --qmp-socket /tmp/z502.sock --webui --zplugin <pkg.zplugin>
 
 # 3) 自动运行 i 菜单 / 主菜单 / 拍照宏回归并留存 PNG 截图
-python tools/camera_macro.py --preset i-menu-roundtrip --qmp-socket .local/qmp.sock
+wsl.exe --exec python3 tools/camera_macro.py --preset i-menu-roundtrip --qmp-socket /tmp/z502.sock
 ```
 
 ---

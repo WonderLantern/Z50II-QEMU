@@ -1,5 +1,3 @@
-<p align="right"><a href="USER-GUIDE.en.md">English</a> | <b>简体中文</b></p>
-
 # Nikon Z50II C1.03 QEMU 操作手册
 
 本手册串联 `z502-c103-qemu` 从环境准备、离线构建、一键启动、WebUI 交互、冒烟测试到 M4 拍照审计与 M5 插件回归的完整流程。所有私有固件、NOR 切片、运行日志与导出报告均保留在 Git 忽略目录 `.local/` 中。
@@ -30,11 +28,15 @@ wsl.exe --exec python3 tools/build.py --source ../qemu-10.2.4 --jobs 12
 python tools/launch_z502.py --config .local/config.json --lens --battery-standin --dx-pattern colorbars --webui --dry-run
 
 # 在 WSL 中实机启动并自动联动 WebUI（默认本机端口 127.0.0.1:8765）
-wsl.exe --exec python3 tools/launch_z502.py --config .local/config.json --lens --battery-standin --dx-pattern colorbars --sd-size-gb 4 --webui --webui-port 8765
+wsl.exe --exec python3 tools/launch_z502.py --config .local/config.json --lens --battery-standin --dx-pattern colorbars --sd-size-gb 4 --qmp-socket /tmp/z502.sock --webui --webui-port 8765
 
 # 指定模式拨盘档位与 .zplugin 离线补丁一键启动（--mode 亦支持 0..4095 原生 ADC 数值）
-wsl.exe --exec python3 tools/launch_z502.py --config .local/config.json --lens --battery-standin --mode M --zplugin .local/plugin.zplugin.json --dx-pattern colorbars --webui
+wsl.exe --exec python3 tools/launch_z502.py --config .local/config.json --lens --battery-standin --mode M --zplugin .local/plugin.zplugin.json --dx-pattern colorbars --qmp-socket /tmp/z502.sock --webui
 ```
+
+> **交互与按键必选参数提醒**：
+> - **`--dx-pattern colorbars`（启用 `z9-capture=on`）与 `--battery-standin`**：实机交互调试时务必带上。未启用 `z9-capture=on` 时固件会停在初始化等待帧，导致 WebUI Camera Controls 按键无响应；未启用 `--battery-standin` 时可能触发低电关机。
+> - **WSL 下 QMP 套接字路径**：请通过 `--qmp-socket /tmp/z502.sock` 将 Unix Socket 放在 Linux 原生文件系统（`/tmp`），避免放在 `/mnt/<drive>/` 上引发连接异常。
 
 常用可选参数：
 
