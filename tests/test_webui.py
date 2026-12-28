@@ -134,14 +134,14 @@ class WebUITests(unittest.TestCase):
 
         self.qmp.calls.clear()
         self.assertEqual(self.get_json("/api/mode", {"mode": "m"}), {"ok": True, "mode": "M", "adc": 1531})
-        self.assert_qom(("mcu-mode-adc", 1531))
+        self.assert_qom(("mcu-mode-adc", "1531"))
         status = self.get_json("/api/status")
         self.assertEqual(status["dial_mode"], "M")
         self.assertEqual(status["mode_adc"], 1531)
 
         self.qmp.calls.clear()
         self.assertEqual(self.get_json("/api/mode", {"mode": "AUTO"}), {"ok": True, "mode": "AUTO", "adc": 3964})
-        self.assert_qom(("mcu-mode-adc", 3964))
+        self.assert_qom(("mcu-mode-adc", "3964"))
         status = self.get_json("/api/status")
         self.assertEqual(status["dial_mode"], "AUTO")
         self.assertEqual(status["mode_adc"], 3964)
@@ -150,7 +150,9 @@ class WebUITests(unittest.TestCase):
         self.assertEqual(self.get_json("/api/mode", {"adc": 1010}), {"ok": True, "mode": "A", "adc": 1010})
         self.assertEqual(self.get_json("/api/mode", {"adc": 0}), {"ok": True, "mode": None, "adc": 0})
         self.assertEqual(self.get_json("/api/mode", {"adc": 4095}), {"ok": True, "mode": None, "adc": 4095})
-        self.assert_qom(("mcu-mode-adc", 1010), ("mcu-mode-adc", 0), ("mcu-mode-adc", 4095))
+        self.assert_qom(("mcu-mode-adc", "1010"), ("mcu-mode-adc", "0"), ("mcu-mode-adc", "4095"))
+        with self.assertRaises(QmpError):
+            self.qmp.execute("qom-set", {"path": "/machine", "property": "mcu-mode-adc", "value": 1531})
         status = self.get_json("/api/status")
         self.assertIsNone(status["dial_mode"])
         self.assertEqual(status["mode_adc"], 4095)

@@ -91,11 +91,11 @@ PRESETS: dict[str, dict[str, Any]] = {
         "description": "Enter MENU, wait for frame change, exit MENU back to HUD, and verify non-Err.",
         "steps": [
             {"action": "assert_not_err", "label": "before-menu"},
-            {"action": "key", "key": "menu", "hold_s": 0.15},
+            {"action": "key", "key": "menu", "hold_s": 0.5},
             {"action": "wait_frame_change", "timeout_s": 5.0, "poll_s": 0.25, "label": "menu-open"},
             {"action": "assert_not_err", "label": "menu-open-check"},
             {"action": "screendump", "label": "in-menu"},
-            {"action": "key", "key": "menu", "hold_s": 0.15},
+            {"action": "key", "key": "menu", "hold_s": 0.5},
             {"action": "wait_frame_change", "timeout_s": 5.0, "poll_s": 0.25, "label": "menu-close"},
             {"action": "assert_not_err", "label": "after-menu"},
             {"action": "screendump", "label": "after-menu"},
@@ -106,15 +106,15 @@ PRESETS: dict[str, dict[str, Any]] = {
         "description": "Open the quick i-menu, capture layout, step navigation, exit back to HUD, and verify non-Err.",
         "steps": [
             {"action": "assert_not_err", "label": "before-i-menu"},
-            {"action": "key", "key": "i", "hold_s": 0.15},
+            {"action": "key", "key": "i", "hold_s": 0.35},
             {"action": "wait_frame_change", "timeout_s": 5.0, "poll_s": 0.25, "label": "i-menu-open"},
             {"action": "assert_not_err", "label": "i-menu-open-check"},
             {"action": "screendump", "label": "in-i-menu"},
-            {"action": "key", "key": "right", "hold_s": 0.15},
+            {"action": "key", "key": "right", "hold_s": 0.35},
             {"action": "sleep", "seconds": 0.25},
             {"action": "assert_not_err", "label": "i-menu-nav-check"},
             {"action": "screendump", "label": "in-i-menu-nav"},
-            {"action": "key", "key": "i", "hold_s": 0.15},
+            {"action": "key", "key": "i", "hold_s": 0.35},
             {"action": "wait_frame_change", "timeout_s": 5.0, "poll_s": 0.25, "label": "i-menu-close"},
             {"action": "assert_not_err", "label": "after-i-menu"},
             {"action": "screendump", "label": "after-i-menu"},
@@ -625,7 +625,7 @@ def run_macro(
                 elif action == "mode":
                     mode_name = step["mode"]
                     adc = MODE_DIAL_ADC[mode_name]
-                    _qom_set(qmp, "mcu-mode-adc", adc)
+                    _qom_set(qmp, "mcu-mode-adc", str(adc))
                     detail = f"mode={mode_name} (adc={adc})"
 
                 elif action == "eye":

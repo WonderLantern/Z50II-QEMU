@@ -26,6 +26,8 @@ DEFAULT_PORT = 8765
 WIDTH, HEIGHT = 720, 480
 FRAME_INTERVAL = 1 / 3
 PRESS_TIME = 0.12
+KEY_PRESS_TIME = 0.35
+MENU_PRESS_TIME = 0.55
 KEYS = (
     "half", "full", "menu", "i", "disp", "play", "delete", "zoom-in", "zoom-out",
     "up", "down", "left", "right", "ok", "af-on", "fn", "movie",
@@ -108,6 +110,8 @@ class MockQmp:
                 return dict(self.capture_state[name])
             raise QmpError(f"unknown qom property: {name}")
         if command == "qom-set":
+            if arguments["property"] == "mcu-mode-adc" and not isinstance(arguments["value"], str):
+                raise QmpError("Invalid parameter type for 'mcu-mode-adc', expected: string")
             self.properties[arguments["property"]] = arguments["value"]
             if arguments["property"] == "mcu-keys" and "full" in str(arguments["value"]).split("+"):
                 self._simulate_shot()
@@ -190,9 +194,10 @@ class Camera:
         with self.input_lock:
             if action == "tap":
                 if key not in self.held:
+                    hold = MENU_PRESS_TIME if key == "menu" else KEY_PRESS_TIME
                     try:
                         self._write_keys(self.held | {key})
-                        time.sleep(PRESS_TIME)
+                        time.sleep(hold)
                     finally:
                         self._write_keys(self.held)
             else:
@@ -253,7 +258,7 @@ class Camera:
                 raise ValueError("Mode ADC must be an integer in 0..4095")
             name = ADC_TO_MODE.get(adc)
         with self.input_lock:
-            qom_set(self.qmp, "mcu-mode-adc", adc)
+            qom_set(self.qmp, "mcu-mode-adc", str(adc))
             self.dial_mode = name
             self.mode_adc = adc
         return {"ok": True, "mode": name, "adc": adc}
