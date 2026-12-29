@@ -855,7 +855,24 @@ def run_live_scenario(
                 time.sleep(0.1)
             lv.require(not export(card_copy)["files"], "media written before full-press")
 
-            if spec.performs_full_press:
+            if mode == "C15" and scenario == "15+3":
+                # The sensor clock ticks at 30 Hz. C15 consumes one
+                # capture opportunity every two ticks.
+                start = stock_c15.state(monitor, stock_c15.CHANNEL)
+                full_press_ns = start["ticks"] * start["period_ns"]
+                monitor.keys("half+full")
+                target = start["ticks"] + 2 * spec.post_frames_target
+                full_deadline = time.monotonic() + 10.0
+                while True:
+                    now = stock_c15.state(monitor, stock_c15.CHANNEL)
+                    if now["ticks"] > start["ticks"] and full_consumer_ns is None:
+                        full_consumer_ns = now["ticks"] * now["period_ns"]
+                    if now["ticks"] >= target:
+                        release_ns = now["ticks"] * now["period_ns"]
+                        break
+                    lv.require(time.monotonic() < full_deadline, "sensor clock stalled in full-press")
+                    time.sleep(0.002)
+            elif spec.performs_full_press:
                 full_press_ns = _virtual_now_ns(monitor)
                 monitor.keys("half+full")
                 target_full_ns = max(spec.full_hold_virtual_ms * 1_000_000, 50_000_000)
@@ -867,7 +884,8 @@ def run_live_scenario(
                         full_consumer_ns = _virtual_now_ns(monitor)
                     time.sleep(0.08)
         finally:
-            release_ns = _virtual_now_ns(monitor)
+            if not release_ns:
+                release_ns = _virtual_now_ns(monitor)
             monitor.keys("")
 
         # Wait for SD flush and PRE HUD recovery.

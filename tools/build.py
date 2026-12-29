@@ -24,6 +24,9 @@ PATCHES = (OVERLAY / "z502.patch", OVERLAY / "zf-gcc.patch",
            OVERLAY / "z502-battery.patch", OVERLAY / "z502-shutter-lens.patch",
            OVERLAY / "z502-sensorif-dump.patch", OVERLAY / "z502-mode-dial.patch",
            OVERLAY / "z502-stm32-rng.patch",
+           OVERLAY / "z502-movie.patch",
+           OVERLAY / "z502-movie-lut.patch",
+           OVERLAY / "z502-audio-hdmac.patch",
            OVERLAY / "z502-he-still.patch",
            OVERLAY / "z502-scanout-outputs.patch")
 QEMU = "3e0bcba1ca7d6607ca49a988d165f052a3a53323"
@@ -89,7 +92,9 @@ def sync_board(src):
                  "nikon-z502-sd.h", "nikon-z502-matrix.h",
                  "nikon-z502-sensor-geometry.h", "nikon-z502-touch.h",
                  "nikon-z502-touch-input.h", "nikon-z502-shutter-lens.h",
-                 "nikon-z502-battery.h", "nikon-he-runtime.cpp", "nikon-he-forward.inc"):
+                 "nikon-z502-battery.h", "nikon-z502-movie.h", "nikon-z502-movie-lut.h",
+                 "nikon-z502-audio.h",
+                 "nikon-he-runtime.cpp", "nikon-he-forward.inc"):
         path = OVERLAY / "hw/arm" / name
         dest = src / "hw/arm" / name
         data = path.read_bytes()

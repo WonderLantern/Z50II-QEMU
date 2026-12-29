@@ -1,0 +1,325 @@
+diff --git a/hw/arm/nikon-z63-z9lab.c b/hw/arm/nikon-z63-z9lab.c
+--- a/hw/arm/nikon-z63-z9lab.c
++++ b/hw/arm/nikon-z63-z9lab.c
+@@ -459,6 +459,10 @@
+     uint32_t engine152_config[0x200 / 4];
+     uint32_t engine152_pending;
+     qemu_irq z502_vpipe_irq;
++    bool z502_movie_lut_model;
++    qemu_irq z502_lut_irq[2];
++    bool z502_lut_armed[2];
++    uint64_t z502_lut_jobs[2];
+     uint64_t z502_vpipe_events;
+     bool engine152_reset;
+     uint64_t engine152_reset_asserts, engine152_reset_releases;
+@@ -9375,8 +9379,9 @@
+ {
+     NikonZ9State *s = NIKON_Z9_LAB(obj);
+     GString *out = g_string_new(NULL);
+-    g_string_append_printf(out, "{\"stop_model\":%s,\"empty_only\":true,\"channels\":[",
+-                           s->stream154c_stop_model ? "true" : "false");
++    g_string_append_printf(out, "{\"stop_model\":%s,\"empty_only\":%s,\"channels\":[",
++                           s->stream154c_stop_model ? "true" : "false",
++                           s->z502_movie_lut_model ? "false" : "true");
+     for (unsigned ch = 0; ch < 3; ch++) {
+         g_string_append_printf(out, "%s{\"channel\":%u,\"states\":[%u,%u,%u],"
+             "\"stop_requests\":%" PRIu64 ",\"reset_commands\":%" PRIu64 "}",
+@@ -9384,7 +9389,9 @@
+             s->stream154c_config[ch][0x200 / 4], s->stream154c_config[ch][0x300 / 4],
+             s->stream154c_stop_requests[ch], s->stream154c_reset_commands[ch]);
+     }
+-    g_string_append(out, "],\"processed_frames\":0,\"completion_events\":0}");
++    uint64_t jobs = s->z502_lut_jobs[0] + s->z502_lut_jobs[1];
++    g_string_append_printf(out, "],\"processed_frames\":%" PRIu64
++                           ",\"completion_events\":%" PRIu64 "}", jobs, jobs);
+     return g_string_free(out, false);
+ }
+
+@@ -11581,7 +11588,9 @@
+         !s->engine1543_active[1] && !video_raw_packet_blocks_producer(s) &&
+         !s->engine152c_stream_pending && !(s->engine1530_config[0x1c/4]&4) &&
+         !s->engine1542_pending[1] && !s->engine1542_pending[10] && !s->engine1542_pending[11] &&
+-        !s->raw_primary_pending && !s->raw_source_pending && !s->statistics_pending &&
++        !s->raw_primary_pending && !s->raw_source_pending &&
++        z502_statistics_quiescent(s->statistics_pending, s->engine_150c_init[0x20c / 4],
++                                  s->z502_movie_lut_model) &&
+         !s->primary_d980_pending && !(s->engine151_pending[0]&8) &&
+         !(s->engine1518[0].pending&0x08100000) && !(s->event_global1_pending&0x10);
+ }
+@@ -11883,6 +11892,7 @@
+                             (s->raw_pipeline_input_pair_model ? 0x80000000 : 0) |
+                              (s->primary_d980_stream_model ? 0x4000000 : 0) |
+                              (s->config150d_model ? 0x10000000 : 0) |
++                             (s->z502_movie_lut_model ? 0x240000 : 0) |
+                              (s->z63_path2_end ? 0x80000000u : 0));
+         if (size != 4 || (value & ~allowed)) {
+             goto invalid;
+@@ -13003,6 +13013,8 @@
+     }
+     return NULL;
+ }
++
++#include "nikon-z502-movie-lut.h"
+
+ /* Original objects a02808598/a028085b0/a028085c8 contain these three
+  * independent bases. 40c0ad78 configures two groups of four channels.
+@@ -15016,8 +15028,9 @@
+     const uint32_t *src = s->engine1518[0].config;
+     if (s->engine1543_valid[j] != 15 || !(c[1] & 0x100) || c[2] != 0x302 || c[3] || c[4] != 0x29 ||
+             s->engine1543_buffer_valid[j] != UINT64_C(0x000f000f000f000f) ||
+-            (a[1] != 0x202 && a[1] != 0x200 &&
+-             !(s->video_receiver_before_supplier_model && a[1]==2)) || a[2] != 0x0f010000 || a[3] != 0x71200410 || a[4] != 1 ||
++            (a[1] != 0x202 && a[1] != 0x200 &&
++             !(s->z502_movie_lut_model && a[1] == 0xa02) &&
++             !(s->video_receiver_before_supplier_model && a[1]==2)) || a[2] != 0x0f010000 || a[3] != 0x71200410 || a[4] != 1 ||
+             !a[0x4c/4] || !a[0x50/4] || a[0x4c/4] > 4096 || a[0x50/4] > 2160 ||
+             ((a[0x4c/4] | a[0x50/4]) & 1) || a[0x4c/4] * 9 != a[0x50/4] * 16 ||
+             a[0x38/4] != ((a[0x4c/4] * 3 + 255) & ~255U) || a[0x3c/4] != a[0x38/4] ||
+@@ -20519,8 +20532,22 @@
+             unknown_access(s, addr, value, size, true);
+             return;
+         }
++        if (s->z502_movie_lut_model && channel < 2) {
++            if (stop) {
++                s->z502_lut_armed[channel] = false;
++            } else if (off == 0x100) {
++                s->z502_lut_armed[channel] = value == 1 &&
++                    s->stream154c_config[channel][0x288 / 4] == 0x204 &&
++                    s->stream154c_config[channel][0x388 / 4] == 0x204;
++            }
++            if (off == 0x10 && s->z502_lut_armed[channel] &&
++                !z502_lut_program(s, channel)) {
++                unknown_access(s, addr, value, size, true);
++                return;
++            }
++        }
+         if (reset) {
+-            *stream_word = 0; /* initial reset only; no active transfer yet */
++            *stream_word = 0; /* No asynchronous transfer survives the strobe. */
+             if (stop) {
+                 s->stream154c_stop_requests[channel]++;
+             }
+@@ -20529,6 +20556,9 @@
+             s->stream154c_reset_commands[channel]++;
+         } else if (off == 0x108 || off == 0x214 || off == 0x314) {
+             *stream_word &= ~value;
++            if (s->z502_movie_lut_model && channel < 2) {
++                z502_lut_irq_update(s, channel);
++            }
+         } else {
+             *stream_word = value;
+         }
+@@ -23380,6 +23410,8 @@
+     object_class_property_add_bool(oc,"engine1543-video-control-model",get_engine1543_video_control_model,set_engine1543_video_control_model);
+     object_class_property_add_bool(oc,"engine1543-retained-start-model",get_engine1543_retained_start_model,set_engine1543_retained_start_model);
+     object_class_property_add_bool(oc, "stream154c-stop-model", get_stream154c_stop_model, set_stream154c_stop_model);
++    object_class_property_add_bool(oc, "z502-movie-lut-model",
++                                   z502_movie_lut_get, z502_movie_lut_set);
+     object_class_property_add_str(oc, "stream154c-state", get_stream154c_state, NULL);
+     object_class_property_add_bool(oc, "engine1548-config-model", get_engine1548_config_model, set_engine1548_config_model);
+     object_class_property_add_bool(oc, "engine1548-control-model", get_engine1548_control_model, set_engine1548_control_model);
+@@ -24151,6 +24183,12 @@
+         if (!object_property_parse(OBJECT(s), kv[0], kv[1], errp)) {
+             goto fail;
+         }
+     }
++    if (s->z502_movie_lut_model &&
++        (!s->z502_dx_sensor || !s->video_main_model || !s->stream154c_stop_model)) {
++        error_setg(errp, "z9-capture: z502-movie-lut-model needs Z50II, "
++                   "video-main-output-model and stream154c-stop-model");
++        goto fail;
++    }
+ 
+     s->engine150c_irq = qdev_get_gpio_in(gic, 0x106 - 32);
+@@ -24188,6 +24226,12 @@
+     s->event_channel_irq = qdev_get_gpio_in(gic, 0xfe - 32);
+     if (s->z502_dx_sensor && s->video_main_model) {
+         s->z502_vpipe_irq = qdev_get_gpio_in(gic, Z502_VPIPE_INTID - 32);
++    }
++    if (s->z502_movie_lut_model) {
++        /* 40c2f978..40c2f9ac register the two LUT ISRs. */
++        for (unsigned channel = 0; channel < 2; channel++) {
++            s->z502_lut_irq[channel] = qdev_get_gpio_in(gic, 0x72 + channel - 32);
++        }
+     }
+     s->event_global1_irq = qdev_get_gpio_in(gic, 0x101 - 32);
+     s->event_global0_irq = qdev_get_gpio_in(gic, 0xff - 32);
+@@ -24709,4 +24753,27 @@
+     int64_t edge_ns = zf_mio_capture_level(s, true);
+     timer_mod(s->zf_mio_frame_timer, edge_ns +
+               (s->event_timing_period_ns ? s->event_timing_period_ns : 33333333) / 2);
+ }
++
++int z63_z9lab_video_main_dma_snapshot(Object *obj, uint64_t source,
++                                      uint64_t span, uint64_t dst,
++                                      uint64_t dst_span, uint8_t **snapshot);
++int z63_z9lab_video_main_dma_snapshot(Object *obj, uint64_t source,
++                                      uint64_t span, uint64_t dst,
++                                      uint64_t dst_span, uint8_t **snapshot)
++{
++    if (!obj) {
++        return 0;
++    }
++    NikonZ9State *s = NIKON_Z9_LAB(obj);
++    uint64_t backing = 0, stored = 0;
++    int rc = video_main_dma_snapshot(s, source, span, snapshot,
++                                     &backing, &stored);
++    if (rc > 0 && (main_overlap(backing, stored, dst, dst_span) ||
++                   video_main_locked(s, dst, dst_span))) {
++        g_free(*snapshot);
++        *snapshot = NULL;
++        return -1;
++    }
++    return rc;
++}
+diff --git a/hw/arm/nikon-z9-pixels.h b/hw/arm/nikon-z9-pixels.h
+--- a/hw/arm/nikon-z9-pixels.h
++++ b/hw/arm/nikon-z9-pixels.h
+@@ -149,9 +149,7 @@
+      * an independently proven enable. Keep the admission rule aligned with
+      * engine1543_video_ready(), while rejecting other unbound values. */
+     RAW_GATE(5,video && s->video_receiver_before_supplier_model &&
+-        s->engine1542_config[1][1] != 0x2 &&
+-        s->engine1542_config[1][1] != 0x200 &&
+-        s->engine1542_config[1][1] != 0x202);
++        !z502_video_supplier_ready(s->engine1542_config[1][1], s->z502_movie_lut_model));
+     RAW_GATE(6,s->primary_stopped_source_reset_model && s->primary_reset_stage);
+     RAW_GATE(7,s->primary_stopped_source_reset_model && !(s->engine150c_active&2));
+     RAW_GATE(8,s->primary_stopped_source_reset_model && (s->engine_150c_init[0x18/4]&2));
+@@ -276,9 +274,7 @@
+      * is enabled. It grants no output transfer: keep an actual decoded or
+      * owned sensor input until the original supplier enable is submitted. */
+     if (video && s->video_receiver_before_supplier_model &&
+-        s->engine1542_config[1][4/4] != 0x2 &&
+-        s->engine1542_config[1][4/4] != 0x200 &&
+-        s->engine1542_config[1][4/4] != 0x202) { return; }
++        !z502_video_supplier_ready(s->engine1542_config[1][4/4], s->z502_movie_lut_model)) { return; }
+
+     /* Stopped-source reset profile: input clock and primary source unit
+      * own new pixel work. Holding/resetting primary cancels future work,
+@@ -581,6 +577,16 @@
+     uint32_t primary = ((s->engine150c_active & 2) ? 0x20000000 : 0) |
+                        ((s->engine150c_active & 0x10000) ? 0x40000000 : 0);
+     primary &= s->engine_150c_init[0x20c / 4];
++    /* The native 40caead4 callback consumes +210 bits 18 and 21 to
++     * select and launch the armed 154C command/value lists. */
++    if (s->z502_movie_lut_model && internal && main_plan.active) {
++        uint32_t lut = (s->z502_lut_armed[0] ? 0x40000 : 0) |
++                       (s->z502_lut_armed[1] ? 0x200000 : 0);
++        s->raw_primary_pending |= lut & s->engine_150c_init[0x20c / 4];
++        if (lut) {
++            engine150c_stop_irq_update(s);
++        }
++    }
+     if (primary && !s->raw_source_boundary_model) {
+         s->raw_primary_pending |= primary;
+         s->raw_primary_events++;
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -1057,9 +1057,10 @@
+     uint64_t dst = r[0x38 / 4] | ((uint64_t)r[0x3c / 4] << 32);
+     uint8_t pattern = r[0x18 / 4] & 0xff;
+     uint64_t span;
++    g_autofree uint8_t *main_source = NULL;
+     int row;
+ 
+-    if ((!fill && r[0x14 / 4] != 0x20) ||
++    if ((!fill && r[0x14 / 4] != 0x20 && r[0x14 / 4] != 0) ||
+         (fill && r[0x18 / 4] > 0xff) ||
+         (!fill && r[0x18 / 4] != 0) ||
+         !dst_pitch || dst_pitch < row_bytes ||
+@@ -1080,6 +1081,15 @@
+             " raw_sizes=%x/%x src_end=%" PRIx64 " dst_end=%" PRIx64 " pc=%" PRIx64,
+             bank, channel, fill, src, dst, rows, row_bytes, src_pitch, dst_pitch,
+             r[0x24 / 4], r[0x28 / 4], src + src_span, dst + span, z63_current_pc());
++    }
++    if (!fill && src_pitch >= row_bytes && src_span <= Z63_DMA_MAX_SPAN &&
++        !(r[0x34 / 4] & ~15u)) {
++        int rc = z63_z9lab_video_main_dma_snapshot(z63_z9lab, src, src_span,
++                                                   dst, span, &main_source);
++        if (rc < 0) {
++            z63_dma_fail(bank, 0x30, "invalid video main DMA source", src);
++            return;
++        }
+     }
+     {
+         g_autofree uint8_t *buf = g_malloc(row_bytes);
+@@ -1090,6 +1100,8 @@
+ 
+             if (fill) {
+                 memset(buf, pattern, row_bytes);
++            } else if (main_source) {
++                memcpy(buf, main_source + (uint64_t)row * src_pitch, row_bytes);
+             } else {
+                 cpu_physical_memory_read(src_row, buf, row_bytes);
+             }
+@@ -1205,7 +1205,7 @@
+         allowed = false; /* meaning unresolved: never guess */
+         break;
+     case 0x14:
+-        allowed &= value == 0x20 || value == 0x21;
++        allowed &= value == 0 || value == 0x20 || value == 0x21;
+         break;
+     case 0x18:
+         allowed &= value <= 0xff;
+diff --git a/hw/arm/nikon-z63-z9lab.h b/hw/arm/nikon-z63-z9lab.h
+--- a/hw/arm/nikon-z63-z9lab.h
++++ b/hw/arm/nikon-z63-z9lab.h
+@@ -861,5 +861,8 @@
+     }
+     return true;
+ }
+ 
++int z63_z9lab_video_main_dma_snapshot(Object *obj, uint64_t source,
++                                      uint64_t span, uint64_t dst,
++                                      uint64_t dst_span, uint8_t **snapshot);
+ #endif /* HW_ARM_NIKON_Z63_Z9LAB_H */
+diff --git a/hw/arm/nikon-z9-wave5.h b/hw/arm/nikon-z9-wave5.h
+--- a/hw/arm/nikon-z9-wave5.h
++++ b/hw/arm/nikon-z9-wave5.h
+@@ -63,6 +63,7 @@
+     WlWave5Instance instance[WL_W5_INSTANCES];
+     WlWave5Job *job;
+     QemuMutex lock;
++    QemuCond done;
+     QEMUTimer *timer;
+     qemu_irq irq;
+ } WlWave5State;
+@@ -207,15 +208,24 @@
+     bool valid=wl_hevc_picture(i->codec,planes,job->strides,job->pts,job->encoded,&job->nal_type);
+     qemu_mutex_lock(&job->owner->lock);
+     job->valid=valid;job->done=true;
++    qemu_cond_signal(&job->owner->done);
+     qemu_mutex_unlock(&job->owner->lock);
+     return NULL;
+ }
+ 
+ static void wave5_tick(void *opaque)
+ {
+     WlWave5State *w=opaque;WlWave5Job *job=w->job;
+     if (!job) { return; }
+-    qemu_mutex_lock(&w->lock);bool done=job->done;qemu_mutex_unlock(&w->lock);
++    /* Host x265 encodes slower than QEMU virtual time advances. Wait on
++     * the virtual-timer boundary when z502-movie-lut-model is enabled so
++     * the firmware queue does not overflow due to host encoder latency. */
++    qemu_mutex_lock(&w->lock);
++    while (w->board->z502_movie_lut_model && !job->done) {
++        qemu_cond_wait(&w->done, &w->lock);
++    }
++    bool done=job->done;
++    qemu_mutex_unlock(&w->lock);
+     if (!done) { timer_mod(w->timer,qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)+1000000);return; }
+     WlWave5Instance *i=job->instance;
+     bool success=job->valid && job->encoded->len && job->encoded->len<=job->capacity &&
+@@ -663,7 +672,9 @@
+     if (s->wave5 && (s->wave5_busy || s->wave5->pending || s->wave5->instances)) { error_setg(errp,"Wave5 owns a command, instance or completion");return; }
+     if (value && !s->wave5) {
+         s->wave5=g_new0(WlWave5State,1);s->wave5->board=s;s->wave5->lossless=s->wave5_lossless_requested;
+-        qemu_mutex_init(&s->wave5->lock);s->wave5->timer=timer_new_ns(QEMU_CLOCK_VIRTUAL,wave5_tick,s->wave5);
++        qemu_mutex_init(&s->wave5->lock);
++        qemu_cond_init(&s->wave5->done);
++        s->wave5->timer=timer_new_ns(QEMU_CLOCK_VIRTUAL,wave5_tick,s->wave5);
+     }
+     s->wave5_model=value;
+ }

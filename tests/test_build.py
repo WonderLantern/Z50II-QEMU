@@ -88,6 +88,8 @@ class TestBuild(unittest.TestCase):
             (arm / sensor).write_bytes(b"sensor")
             device_files = ("nikon-z502-touch.h", "nikon-z502-touch-input.h",
                             "nikon-z502-shutter-lens.h", "nikon-z502-battery.h",
+                            "nikon-z502-movie.h", "nikon-z502-movie-lut.h",
+                            "nikon-z502-audio.h",
                             "nikon-he-runtime.cpp", "nikon-he-forward.inc")
             for name in device_files:
                 (arm / name).write_bytes(name.encode())

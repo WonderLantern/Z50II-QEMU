@@ -17,8 +17,9 @@ Built on modular EXPEED 7 reference foundations (`zf-qemu` / `z63-qemu` / `z8-qe
 | **M4 · Still Capture (JPG + HE NEF)** | ✅ 100% | 3 consecutive stock MPF JPEGs (`5568×3712`) + 14-bit TicoRAW HE NEFs (`5600×3728`) written to SD, external independent pixel decode, and post-shot Live View recovery ([M4 evidence](docs/evidence/M4-final-3jpg-3he-nef.md)) |
 | **M5 · C1.03 Plugin Testbed** | ✅ 100% | Stock C15 (23 JPEGs) & C30 (45 JPEGs) pre-release capture closure ([M5-2c](docs/evidence/M5-2c-hsfc-pipeline-pass.md), [M5-2d](docs/evidence/M5-2d-stock-c30-continuous-pass.md)); external C1.03 V1.1 combo plugin verified end-to-end with C15 `15+3` producing **18 NEF / 0 JPG**, zero-leak `cancel`/`early-full`/`wrap`, independent 14-bit HE pixel decode ([M5-3e](docs/evidence/M5-3e-v11-e2e-acceptance.md)), and v18 still LCD/EVF battery HUD ([M5-3c](docs/evidence/M5-3c-v18-four-mode-hud.md)) |
 | **M6 · WebUI & Extensions** *(Optional)* | 🔄 66.7% | Interactive localhost WebUI (3 FPS live stream, body keys/touch/eye sensor/9-position mode dial, capture counter bar, DCIM JPG/NEF export) and automated smoke suite |
+| **M7 · 4K 10-bit H.265 Movie** *(New)* | ✅ Stock Closed | Photo/video lever (`PF4×PF7`) + Wave5 `INTID 120` verified; native stock `3840×2160` `30000/1001` 10-bit HEVC `DSC_7826.MOV` (`102 frames`, full `ffmpeg` decode pass, 0 faults) + Open Gate offline replay ([M7 evidence](docs/evidence/M7-movie-h265.md)) |
 
-See [project/roadmap.json](project/roadmap.json), [docs/ROADMAP.en.md](docs/ROADMAP.en.md), and the offline dashboard [dashboard/index.html](dashboard/index.html) for full tracking.
+See [CHANGELOG.md](CHANGELOG.md), [project/roadmap.json](project/roadmap.json), [docs/ROADMAP.en.md](docs/ROADMAP.en.md), and the offline dashboard [dashboard/index.html](dashboard/index.html) for full tracking.
 
 ---
 
@@ -70,6 +71,10 @@ wsl.exe --exec python3 tests/m5_stock_c15_live.py --sd-seed <clean-4g-card.img> 
 
 # V1.1 combo plugin 6-scenario RAW-only pre-capture runner (also supports --dry-run)
 wsl.exe --exec python3 tests/m5_v11_precapture_live.py --mode C15 --scenario all --eg-patch .local/inputs/eg_v11.bi --sd-seed <clean-4g-card.img> --nand-seed <nand.img> --nef-decoder-exe .local/bin/he_nef_decode_cli --require-nef-pixels
+
+# M7 native stock 4K 29.97p 10-bit H.265 movie recording & evidence check
+wsl.exe --exec python3 -B tests/m7_movie_live.py --contact --stock-menu
+wsl.exe --exec python3 tools/m7_evidence.py
 ```
 
 ### 5. Interactive Camera WebUI
@@ -88,6 +93,8 @@ python tools/webui.py --help
 | [docs/ROADMAP.en.md](docs/ROADMAP.en.md) | [docs/ROADMAP.md](docs/ROADMAP.md) | M0–M6 milestone goals, strict DoD criteria, and risk mitigations |
 | [docs/REUSE-MAP.en.md](docs/REUSE-MAP.en.md) | [docs/REUSE-MAP.md](docs/REUSE-MAP.md) | Cross-repository reuse matrix (`zf-qemu`, `z63-qemu`, `z8-qemu`, `zr-qemu`) |
 | [docs/LESSONS-FROM-C102.en.md](docs/LESSONS-FROM-C102.en.md) | [docs/LESSONS-FROM-C102.md](docs/LESSONS-FROM-C102.md) | Post-mortem of the 8 anti-patterns from early C1.02 emulation and C1.03 guards |
+| [CHANGELOG.md](CHANGELOG.md) | [CHANGELOG.md](CHANGELOG.md) | Release & milestone changelog (including M7 4K 10-bit H.265 movie closure) |
+| [docs/PLUGIN-DEV-STANDARDS.md](docs/PLUGIN-DEV-STANDARDS.md) | [docs/PLUGIN-DEV-STANDARDS.md](docs/PLUGIN-DEV-STANDARDS.md) | Plugin development standards: 64 KiB NOR alignment, SD assets, and QEMU loop |
 
 ## Repository Layout
 

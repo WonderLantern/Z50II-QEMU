@@ -17,8 +17,9 @@
 | **M4 JPG 与 HE 拍图** | ✅ 100% | 连续 3 对原厂 MPF JPEG（`5568×3712`）+ 14-bit TicoRAW HE NEF（`5600×3728`）落盘，外部独立像素解码与拍后 Live View 恢复全通（[M4 证据](docs/evidence/M4-final-3jpg-3he-nef.md)） |
 | **M5 插件回归床** | ✅ 100% | 原厂 C15（23 张 JPEG）& C30（45 张 JPEG）预拍闭环（[M5-2c](docs/evidence/M5-2c-hsfc-pipeline-pass.md)、[M5-2d](docs/evidence/M5-2d-stock-c30-continuous-pass.md)）；外挂 C1.03 V1.1 合体插件实测 C15 `15+3` 精确落盘 **18 NEF / 0 JPG**、`cancel/early-full/wrap` 零泄漏与 14-bit 独立解码（[M5-3e](docs/evidence/M5-3e-v11-e2e-acceptance.md)）；v18 拍照 LCD/EVF 电量 HUD 实测通过（[M5-3c](docs/evidence/M5-3c-v18-four-mode-hud.md)） |
 | **M6 WebUI 与扩展** *(可选)* | 🔄 66.7% | 交互式 localhost WebUI（3 FPS 推流、机身按键/触控/眼感应/9 档模式盘、拍照计数条、DCIM JPG/NEF 导出）与自动化冒烟套件已合入 |
+| **M7 4K 10-bit H.265 录像** *(新增)* | ✅ 原厂闭环 | 实证拍照/视频拨杆（`PF4×PF7`）与 Wave5 `INTID 120`；打通原厂 `3840×2160` `30000/1001` 10-bit HEVC `DSC_7826.MOV`（`102` 帧完整可解、0 故障）与离线 Open Gate 回放验算（[M7 证据](docs/evidence/M7-movie-h265.md)） |
 
-详细进度与证据文档见 [project/roadmap.json](project/roadmap.json)、[docs/ROADMAP.md](docs/ROADMAP.md) 与离线看板 [dashboard/index.html](dashboard/index.html)。
+详细进度与更新记录见 [CHANGELOG.md](CHANGELOG.md)、[project/roadmap.json](project/roadmap.json)、[docs/ROADMAP.md](docs/ROADMAP.md) 与离线看板 [dashboard/index.html](dashboard/index.html)。
 
 ---
 
@@ -70,6 +71,10 @@ wsl.exe --exec python3 tests/m5_stock_c15_live.py --sd-seed <clean-4g-card.img> 
 
 # V1.1 合体插件 6 场景 RAW-only 预拍实跑（支持 --dry-run）
 wsl.exe --exec python3 tests/m5_v11_precapture_live.py --mode C15 --scenario all --eg-patch .local/inputs/eg_v11.bi --sd-seed <clean-4g-card.img> --nand-seed <nand.img> --nef-decoder-exe .local/bin/he_nef_decode_cli --require-nef-pixels
+
+# M7 原厂 4K 29.97p 10-bit H.265 整机录停与证据校验
+wsl.exe --exec python3 -B tests/m7_movie_live.py --contact --stock-menu
+wsl.exe --exec python3 tools/m7_evidence.py
 ```
 
 ### 5. 启动交互式 WebUI 相机面板
@@ -88,6 +93,8 @@ python tools/webui.py --help
 | [docs/ROADMAP.md](docs/ROADMAP.md) | [docs/ROADMAP.en.md](docs/ROADMAP.en.md) | M0–M6 阶段目标、DoD 验收门槛与风险缓解 |
 | [docs/REUSE-MAP.md](docs/REUSE-MAP.md) | [docs/REUSE-MAP.en.md](docs/REUSE-MAP.en.md) | 跨仓复用图谱（`zf-qemu` / `z63-qemu` / `z8-qemu` / `zr-qemu`） |
 | [docs/LESSONS-FROM-C102.md](docs/LESSONS-FROM-C102.md) | [docs/LESSONS-FROM-C102.en.md](docs/LESSONS-FROM-C102.en.md) | C1.02 烂尾 8 大教训复盘与 C1.03 防复发守则 |
+| [CHANGELOG.md](CHANGELOG.md) | [CHANGELOG.md](CHANGELOG.md) | 版本与里程碑更新日志（含 M7 4K 10-bit H.265 录像闭环） |
+| [docs/PLUGIN-DEV-STANDARDS.md](docs/PLUGIN-DEV-STANDARDS.md) | [docs/PLUGIN-DEV-STANDARDS.md](docs/PLUGIN-DEV-STANDARDS.md) | 插件开发固化规范：64 KiB NOR 单元门禁、SD 资产分离与同包 QEMU 闭环 |
 
 ## 目录结构
 

@@ -17,11 +17,12 @@
 #define Z502_MATRIX_KEY(row, col) (1u << ((row) * Z502_MATRIX_COLS + (col)))
 
 /* Rows PF1..PF4, columns PF7..PF11. Unnamed cells have no host binding. */
+#define Z502_MODE_LEVER_KEY Z502_MATRIX_KEY(3, 0) /* PF4 x PF7: state[40] -> report[0x53] */
 static const char *const z502_matrix_names[Z502_MATRIX_ROWS][Z502_MATRIX_COLS] = {
     { "play", "i", "disp", "menu", NULL },
-    { NULL, NULL, NULL, NULL, NULL },
+    { NULL, NULL, "pf2-pf9", NULL, NULL }, /* M7 candidate, function unconfirmed */
     { "up", "down", "left", "right", NULL },
-    { NULL, "delete", "zoom-in", "zoom-out", NULL },
+    { "video-lever", "delete", "zoom-in", "zoom-out", NULL },
 };
 
 enum {

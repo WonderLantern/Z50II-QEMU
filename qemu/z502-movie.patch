@@ -1,0 +1,133 @@
+diff --git a/hw/arm/nikon-z9-wave5.h b/hw/arm/nikon-z9-wave5.h
+--- a/hw/arm/nikon-z9-wave5.h
++++ b/hw/arm/nikon-z9-wave5.h
+@@ -8,3 +8,4 @@
+  */
+ #include "qemu/thread.h"
++#include "nikon-z502-movie.h"
+ #include "nikon-wave5-codec.h"
+@@ -324,6 +326,10 @@
+             }
+         }
+     }
++    if (i->width == 3840 && i->depth == 10 && g_getenv("Z502_M7_TRACE")) {
++        z502_movie_snapshot(w->board->yuvcmp_config, job->input, i->height,
++                            job->strides, offsets, i->pictures);
++    }
+     job->input_crc=crc32(0,job->input,total);
+     video_main_acquire(w->board,main_token);job->main_surface=main_token;
+     w->source_rejection=NULL;
+diff --git a/hw/arm/nikon-z63-z9lab.c b/hw/arm/nikon-z63-z9lab.c
+--- a/hw/arm/nikon-z63-z9lab.c
++++ b/hw/arm/nikon-z63-z9lab.c
+@@ -47,6 +47,7 @@
+ #include "target/arm/cpu.h"
+ #include "target/arm/arm-powerctl.h"
+ #include "nikon-raw-pixels.h"
++#include "nikon-z502-movie.h"
+
+ #define TYPE_NIKON_Z9_LAB "nikon-z63-z9lab"
+ #define Z9_NAND_MAIN 2048u
+@@ -457,6 +458,8 @@
+     uint32_t engine1548_scanout_width, engine1548_scanout_height;
+     uint32_t engine152_config[0x200 / 4];
+     uint32_t engine152_pending;
++    qemu_irq z502_vpipe_irq;
++    uint64_t z502_vpipe_events;
+     bool engine152_reset;
+     uint64_t engine152_reset_asserts, engine152_reset_releases;
+     bool engine152_control_model, engine152_active;
+@@ -13369,7 +13372,7 @@
+     }
+     unsigned off = addr - 0x15200000;
+     if (off == 0x24) {
+-        *value = s->engine152_pending; /* no event producer at this stage */
++        *value = s->engine152_pending;
+         return true;
+     }
+     if (off == 0 || off == 4 || engine152_mask(off)) {
+@@ -13398,6 +13401,7 @@
+         if (asserting) {
+             memset(s->engine152_config, 0, sizeof(s->engine152_config));
+             s->engine152_pending = 0;
++            z502_vpipe_irq_update(s->z502_vpipe_irq, 0, 0);
+             s->engine152_reset_asserts++;
+         } else {
+             s->engine152_reset_releases++;
+@@ -13440,6 +13444,8 @@
+     if (off == 0x24) {
+         /* 40c78824 reads +24 and echoes to the same address. */
+         s->engine152_pending &= ~value;
++        z502_vpipe_irq_update(s->z502_vpipe_irq, s->engine152_pending,
++                              s->engine152_config[0x20 / 4]);
+         return true;
+     }
+     uint32_t mask = engine152_mask(off);
+@@ -13448,6 +13454,9 @@
+     }
+     if (!(value & ~mask) && !s->engine152_reset) {
+         s->engine152_config[off / 4] = value;
++        if (off == 0x20) {
++            z502_vpipe_irq_update(s->z502_vpipe_irq, s->engine152_pending, value);
++        }
+         return true;
+     }
+ invalid:
+@@ -13462,11 +13471,11 @@
+     g_string_append_printf(out, "{\"reset\":%s,\"reset_asserts\":%" PRIu64
+         ",\"reset_releases\":%" PRIu64 ",\"pending\":%u,"
+         "\"control_enabled\":%s,\"active\":%s,\"starts\":%" PRIu64 ",\"stops\":%" PRIu64 ","
+-        "\"processed_jobs\":0,\"completion_events\":0,\"config\":[",
++        "\"processed_jobs\":0,\"completion_events\":%" PRIu64 ",\"config\":[",
+         s->engine152_reset ? "true" : "false", s->engine152_reset_asserts,
+         s->engine152_reset_releases, s->engine152_pending,
+         s->engine152_control_model ? "true" : "false", s->engine152_active ? "true" : "false",
+-        s->engine152_starts, s->engine152_stops);
++        s->engine152_starts, s->engine152_stops, s->z502_vpipe_events);
+     for (unsigned i = 0; i < ARRAY_SIZE(s->engine152_config); i++) {
+         g_string_append_printf(out, "%s%u", i ? "," : "", s->engine152_config[i]);
+     }
+@@ -14428,6 +14437,11 @@
+     if (!ready || !pixels || !epoch || *seen==epoch) { return; }
+     *seen=epoch;s->video_primary_input_epoch=epoch;s->video_primary_input_frames++;
+     s->video_primary_boundaries_pending|=8;
++    if (s->engine150c_bit6_model) {
++        z502_movie_input_end(s->z502_vpipe_irq, s->engine150c_active,
++                             s->engine150c_stop_requested, s->engine_150c_init[0x200 / 4],
++                             &s->engine150c_bit6_pending, &s->engine150c_bit6_inputs);
++    }
+     engine150c_stop_irq_update(s);
+ }
+ static bool get_video_primary_input_boundary_model(Object *obj, Error **errp)
+@@ -23589,6 +23603,9 @@
+     s->event_aux0_irq = qdev_get_gpio_in(gic, 0x102 - 32);
+     s->event_aux1_irq = qdev_get_gpio_in(gic, 0x104 - 32);
+     s->event_channel_irq = qdev_get_gpio_in(gic, 0xfe - 32);
++    if (s->z502_dx_sensor && s->video_main_model) {
++        s->z502_vpipe_irq = qdev_get_gpio_in(gic, Z502_VPIPE_INTID - 32);
++    }
+     s->event_global1_irq = qdev_get_gpio_in(gic, 0x101 - 32);
+     s->event_global0_irq = qdev_get_gpio_in(gic, 0xff - 32);
+     if (s->pcie_dbi_model) {
+diff --git a/hw/arm/nikon-z9-pixels.h b/hw/arm/nikon-z9-pixels.h
+--- a/hw/arm/nikon-z9-pixels.h
++++ b/hw/arm/nikon-z9-pixels.h
+@@ -555,6 +555,18 @@
+      * existing pending guard prevents overwriting output until native W1C. */
+     if (!internal || yuv_events) { s->engine1542_pending[10] |= 1; }
+     if (yuv_events) { s->video_yuv_output_frames++; }
++    if (internal && main_plan.active && s->engine152_active &&
++        s->engine152_config[0x10 / 4] == 1) {
++        z502_vpipe_frame(s->z502_vpipe_irq, &s->engine152_pending,
++                         s->engine152_config[0x20 / 4], &s->z502_vpipe_events);
++    }
++    /* The active output group owns the channel 13 boundary. The original
++     * INTID 0xfe ISR reads and acknowledges its pending bit. */
++    if (s->z502_vpipe_irq && internal && main_plan.active &&
++        (s->event_output_group_running & Z502_MOVIE_OUTPUT_BOUNDARY)) {
++        s->event_pending_1508 |= Z502_MOVIE_OUTPUT_BOUNDARY;
++        event_channel_update_irq(s);
++    }
+     if (row == 3) {
+         s->raw_pipeline_refill_notified = false;
+         s->raw_pipeline_wait_bank = true;

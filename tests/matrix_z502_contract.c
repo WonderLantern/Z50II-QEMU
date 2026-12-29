@@ -10,9 +10,9 @@ static void test_matrix(void)
     const uint32_t rows_high = 0x1e;
     static const char *const expected[][5] = {
         { "play", "i", "disp", "menu" },
-        { NULL },
+        { NULL, NULL, "pf2-pf9" },
         { "up", "down", "left", "right" },
-        { NULL, "delete", "zoom-in", "zoom-out" },
+        { "video-lever", "delete", "zoom-in", "zoom-out" },
     };
 
     for (unsigned row = 1; row <= 4; row++) {

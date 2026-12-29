@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Offline contract tests for the M5-3c four-mode HUD hardware gap.
 
-Pure source/contract checks (no QEMU, no WSL).  They pin the exact evidence
-the live script reports as blocked: the Z50II photo/video lever has no QEMU
-input binding, while the Z50II EVF scanout is wired.
+Pure source/contract checks for the EX matrix and the Z50II EVF scanout.
 """
 
 from __future__ import annotations
@@ -22,15 +20,15 @@ TOUCH_EYE_PATCH = ROOT / "qemu/z502-touch-eye.patch"
 # PF1..PF4 rows, PF7..PF11 columns; NULL means no host binding (matrix header).
 EXPECTED_NAMES = [
     ["play", "i", "disp", "menu", None],
-    [None, None, None, None, None],
+    [None, None, "pf2-pf9", None, None],
     ["up", "down", "left", "right", None],
-    [None, "delete", "zoom-in", "zoom-out", None],
+    ["video-lever", "delete", "zoom-in", "zoom-out", None],
 ]
-# M1-4 §9 state-index table for the eight bound-but-unnamed contacts.
+# M1-4 §9 state-index table for the contacts initially left unnamed.
 UNBOUND_STATE = {(0, 4): 6, (1, 0): 8, (1, 1): 7, (1, 2): 4,
                  (1, 3): 25, (1, 4): 26, (2, 4): 34, (3, 0): 40}
-# The exact candidate the blind scan singled out: PF2 x PF9, Z502_MATRIX_KEY(1,2).
-PHOTO_VIDEO_CANDIDATE = ((1, 2), (1 << (1 * 5 + 2)))
+# The separate movie probe uses PF2 x PF9, Z502_MATRIX_KEY(1,2).
+MOVIE_PROBE_CONTACT = ((1, 2), (1 << (1 * 5 + 2)))
 
 V18_FOUR_MODES = (
     ("view15", "Still LCD", "0x15", "0x4042409c", "0x1f4a"),
@@ -48,9 +46,7 @@ def _matrix_names():
     rows = re.findall(r"\{([^{}]*)\}", body)
     names = []
     for row in rows[:4]:
-        cells = re.findall(r'"([^"]+)"|\bNULL\b', row)
         parsed = []
-        pos = 0
         for token in re.findall(r'"[^"]*"|\bNULL\b', row):
             parsed.append(token.strip('"') if token != "NULL" else None)
         names.append(parsed)
@@ -65,21 +61,19 @@ class FourModeContractTests(unittest.TestCase):
                     for m in V18_HUD_MODES)
         self.assertEqual(got, V18_FOUR_MODES)
 
-    def test_matrix_has_no_photo_video_lever_named(self):
-        names = _matrix_names()
-        self.assertEqual(names, EXPECTED_NAMES)
-        flat = [cell for row in names for cell in row if cell]
-        self.assertEqual(len(flat), 11)
-        self.assertEqual(len([c for row in names for c in row if c is None]), 9)
-        for word in ("photo", "video", "lever", "movie"):
-            self.assertFalse(any(word in cell.lower() for cell in flat))
+    def test_matrix_binds_video_lever_to_pf4_pf7(self):
+        self.assertEqual(_matrix_names(), EXPECTED_NAMES)
+        self.assertEqual(UNBOUND_STATE[(3, 0)], 0x28)
+        self.assertIn("#define Z502_MODE_LEVER_KEY Z502_MATRIX_KEY(3, 0)",
+                      MATRIX.read_text(encoding="utf-8"))
 
     def test_unbound_matrix_cells_and_exact_pin_bit(self):
         names = _matrix_names()
         null_cells = {(r, c) for r, row in enumerate(names) for c, v in enumerate(row) if v is None}
-        self.assertEqual(null_cells - {(3, 4)}, set(UNBOUND_STATE))
-        # PF2 x PF9 is the candidate state-4 contact; Z502_MATRIX_KEY(1,2)=0x80.
-        (row, col), bit = PHOTO_VIDEO_CANDIDATE
+        self.assertEqual(null_cells - {(3, 4)}, set(UNBOUND_STATE) - {(1, 2), (3, 0)})
+        self.assertEqual(names[1][2], "pf2-pf9")
+        # PF2 x PF9 is the state-4 movie probe contact; Z502_MATRIX_KEY(1,2)=0x80.
+        (row, col), bit = MOVIE_PROBE_CONTACT
         self.assertEqual((row, col), (1, 2))
         self.assertEqual(1 << (row * 5 + col), bit)
         self.assertEqual(bit, 0x80)

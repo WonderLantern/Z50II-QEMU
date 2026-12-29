@@ -1,0 +1,95 @@
+diff --git a/hw/arm/nikon-z63-z9lab.h b/hw/arm/nikon-z63-z9lab.h
+--- a/hw/arm/nikon-z63-z9lab.h
++++ b/hw/arm/nikon-z63-z9lab.h
+@@ -869,4 +869,5 @@
+ int z63_z9lab_video_main_dma_snapshot(Object *obj, uint64_t source,
+                                       uint64_t span, uint64_t dst,
+                                       uint64_t dst_span, uint8_t **snapshot);
++bool z63_z9lab_movie_lut_enabled(Object *obj);
+ #endif /* HW_ARM_NIKON_Z63_Z9LAB_H */
+diff --git a/hw/arm/nikon-z63-z9lab.c b/hw/arm/nikon-z63-z9lab.c
+--- a/hw/arm/nikon-z63-z9lab.c
++++ b/hw/arm/nikon-z63-z9lab.c
+@@ -25405,3 +25405,9 @@
+     }
+     return rc;
+ }
++
++bool z63_z9lab_movie_lut_enabled(Object *obj);
++bool z63_z9lab_movie_lut_enabled(Object *obj)
++{
++    return obj && NIKON_Z9_LAB(obj)->z502_movie_lut_model;
++}
+diff --git a/hw/arm/nikon-z63-hdmac.h b/hw/arm/nikon-z63-hdmac.h
+--- a/hw/arm/nikon-z63-hdmac.h
++++ b/hw/arm/nikon-z63-hdmac.h
+@@ -67,6 +67,8 @@
+     uint32_t *words;                    /* the board's storage for the band */
+     qemu_irq irq[Z63_HDMAC_CHANS];
+     Z63Noc *noc;
++    void (*on_write)(void *opaque);
++    void *opaque;
+ } Z63Hdmac;
+ 
+ static uint32_t *z63_hdmac_ch(Z63Hdmac *h, unsigned c)
+@@ -207,6 +209,10 @@
+     if (z63_hdmac_reg(addr, &c, &word) && word <= 1) {
+         z63_hdmac_irq(h, c);
+     }
++    if (h->on_write && ((z63_hdmac_reg(addr, &c, &word) && word == 0) ||
++                        (addr & 0xffff) == 0)) {
++        h->on_write(h->opaque);
++    }
+ }
+ 
+ static const MemoryRegionOps z63_hdmac_ops = {
+diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
+--- a/hw/arm/nikon-z63.c
++++ b/hw/arm/nikon-z63.c
+@@ -552,6 +552,8 @@
+     uint32_t size;
+     uint32_t *words;
+     MemoryRegion region;
++    void (*on_write)(void *opaque);
++    void *opaque;
+ } Z63Win;
+ 
+ /* Video pipeline register array at 0x14000000. */
+@@ -629,6 +631,7 @@
+ static uint64_t z63_current_pc(void);
+ #include "hw/arm/nikon-z63-extint.h"
+ #include "hw/arm/nikon-z63-hdmac.h"
++#include "hw/arm/nikon-z502-audio.h"
+ #include "hw/arm/nikon-z63-i2c.h"
+ #include "hw/arm/nikon-z63-imu.h"
+ #include "hw/arm/nikon-z63-touch.h"
+@@ -815,6 +818,7 @@
+ 
+     Z63Win emio[3];
+     Z63Hdmac hdmac;            /* 0x0e100000, in place of EMIO-E1 */
++    Z502Audio z502_audio;      /* 0x0e200000 PCM RX -> HDMAC bridge */
+     Z63I2c i2c;                /* 0x0e005000, over EMIO-E0's last page */
+     Z63Imu imu;                /* the posture sensor on I2C bank 3 */
+     Z63Touch touch;            /* the Z6III/Zf touch panel on I2C bank 0 */
+@@ -3261,6 +3265,9 @@
+         return;
+     }
+     w->words[addr / 4] = value;
++    if (w->on_write) {
++        w->on_write(w->opaque);
++    }
+ }
+ 
+ static const MemoryRegionOps z63_win_ops = {
+@@ -5574,6 +5581,11 @@
+     }
+     z63_hdmac_init(OBJECT(machine), sysmem, s->gic, &s->hdmac,
+                    s->emio_e1_words, &s->noc);
++    z502_audio_init(&s->z502_audio, &s->hdmac, s->emio_e2_words);
++    s->emio[2].on_write = z502_audio_kick;
++    s->emio[2].opaque = &s->z502_audio;
++    s->hdmac.on_write = z502_audio_kick;
++    s->hdmac.opaque = &s->z502_audio;
+     z63_imu_init(&s->imu);
+     z63_i2c_init(OBJECT(machine), sysmem, s->gic, &s->i2c, &z63_bus_endpoint,
+                  s);

@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 
-MEDIA = re.compile(r"DSC_.*\.(JPG|NEF)", re.IGNORECASE | re.ASCII)
+MEDIA = re.compile(r"DSC_.*\.(JPG|NEF|MOV)", re.IGNORECASE | re.ASCII)
 RESERVED = re.compile(r"(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³])", re.IGNORECASE)
 FAT32_PARTITIONS = {0x0B, 0x0C, 0x1B, 0x1C}
 
