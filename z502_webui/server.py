@@ -12,7 +12,7 @@ import struct
 from tempfile import TemporaryDirectory
 from threading import Lock
 import time
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 from zipfile import ZipFile
 import zlib
 
@@ -94,6 +94,10 @@ class MockQmp:
 
     def __init__(self):
         self.properties = {"mcu-keys": "", "touch": "up", "eye-near": False, "mcu-mode-adc": None}
+        self.running = True
+        self.status = "running"
+        self.resets = 0
+        self._paused_offset = None
         # M4/M5 still-capture counters, read-only via qom-get /machine/z9lab.
         self.capture_state = {
             "primary-d980-single-frame-state": {"frames": 0},
@@ -103,7 +107,31 @@ class MockQmp:
 
     def execute(self, command, arguments=None):
         if command == "query-status":
-            return {"status": "running", "running": True}
+            return {"status": self.status, "running": self.running}
+        if command == "stop":
+            if self.running:
+                self._paused_offset = int(time.monotonic() * 30) % (HEIGHT - 8)
+            self.running = False
+            self.status = "paused"
+            return {}
+        if command == "cont":
+            self.running = True
+            self.status = "running"
+            self._paused_offset = None
+            return {}
+        if command == "system_reset":
+            self.running = True
+            self.status = "running"
+            self.resets += 1
+            self._paused_offset = None
+            self.properties["mcu-keys"] = ""
+            self.properties["touch"] = "up"
+            self.capture_state = {
+                "primary-d980-single-frame-state": {"frames": 0},
+                "engine152c-he-still-state": {"jobs": 0, "acks": 0},
+                "engine15e2-jpeg-state": {"jobs": 0},
+            }
+            return {}
         if command == "qom-get":
             name = arguments["property"]
             if name in self.capture_state:
@@ -121,7 +149,10 @@ class MockQmp:
                      (217, 195, 147), (215, 165, 64), (232, 229, 198))
             row = b"".join(bytes(color) * (WIDTH // len(bands)) for color in bands)
             bar = bytes((246, 214, 82)) * WIDTH
-            offset = int(time.monotonic() * 30) % (HEIGHT - 8)
+            if not self.running and self._paused_offset is not None:
+                offset = self._paused_offset
+            else:
+                offset = int(time.monotonic() * 30) % (HEIGHT - 8)
             pixels = row * offset + bar * 8 + row * (HEIGHT - offset - 8)
             Path(arguments["filename"]).write_bytes(f"P6\n{WIDTH} {HEIGHT}\n255\n".encode() + pixels)
             return {}
@@ -167,9 +198,11 @@ def frame_png(ppm):
 
 
 class Camera:
-    def __init__(self, qmp):
+    def __init__(self, qmp, *, on_restart=None, session_dir=None):
         self.qmp = qmp
+        self.on_restart = on_restart
         self.input_lock = Lock()
+        self.lifecycle_lock = Lock()
         self.held = set()
         self.keys_dirty = False
         self.touch_dirty = False
@@ -178,6 +211,13 @@ class Camera:
         self.frame_lock = Lock()
         self.frame_data = b""
         self.frame_time = float("-inf")
+        self._owned_session_dir = None
+        if session_dir is None:
+            self._owned_session_dir = TemporaryDirectory(prefix="z502-webui-session-")
+            self.session_dir = Path(self._owned_session_dir.name)
+        else:
+            self.session_dir = Path(session_dir)
+            self.session_dir.mkdir(parents=True, exist_ok=True)
 
     def _write_keys(self, keys):
         self.keys_dirty = True
@@ -263,16 +303,74 @@ class Camera:
             self.mode_adc = adc
         return {"ok": True, "mode": name, "adc": adc}
 
+    def _invalidate_frame(self):
+        with self.frame_lock:
+            self.frame_time = float("-inf")
+            self.frame_data = b""
+
+    def _clear_input_state(self):
+        with self.input_lock:
+            self.held.clear()
+            self.keys_dirty = False
+            self.touch_dirty = False
+
+    def _query_status_safe(self):
+        try:
+            return self.qmp.execute("query-status")
+        except QmpError:
+            return None
+
+    def pause(self, _body=None):
+        with self.lifecycle_lock:
+            self.qmp.execute("stop")
+            return {"ok": True, "action": "pause", "qemu": self._query_status_safe()}
+
+    def resume(self, _body=None):
+        with self.lifecycle_lock:
+            self.qmp.execute("cont")
+            with self.frame_lock:
+                self.frame_time = float("-inf")
+            return {"ok": True, "action": "resume", "qemu": self._query_status_safe()}
+
+    def restart(self, _body=None):
+        with self.lifecycle_lock:
+            self.release_inputs()
+            self._clear_input_state()
+            self._invalidate_frame()
+            if self.on_restart is not None:
+                extra = self.on_restart()
+                status = self._query_status_safe()
+                reply = {"ok": True, "action": "restart", "mode": "process", "qemu": status}
+                if isinstance(extra, dict):
+                    reply.update(extra)
+                return reply
+            self.qmp.execute("system_reset")
+            status = self._query_status_safe()
+            reply = {"ok": True, "action": "restart", "mode": "qmp", "qemu": status}
+            if status is None:
+                reply["warning"] = (
+                    "QMP disconnected after system_reset "
+                    "(QEMU may have exited if started with -no-reboot)"
+                )
+            return reply
+
     def frame(self):
         with self.frame_lock:
             started = time.monotonic()
             if started - self.frame_time >= FRAME_INTERVAL:
-                with TemporaryDirectory(prefix="z502-screen-") as directory:
-                    path = Path(directory, "frame.ppm")
+                path = self.session_dir / "frame.ppm"
+                try:
                     self.qmp.execute("screendump", {"filename": str(path), "format": "ppm"})
                     self.frame_data = frame_png(path.read_bytes())
+                finally:
+                    path.unlink(missing_ok=True)
                 self.frame_time = started
             return self.frame_data
+
+    def close(self):
+        if self._owned_session_dir is not None:
+            self._owned_session_dir.cleanup()
+            self._owned_session_dir = None
 
     def release_inputs(self):
         with self.input_lock:
@@ -283,6 +381,9 @@ class Camera:
                         qom_set(self.qmp, name, value)
                     except QmpError as exc:
                         print(f"Could not release {name}: {exc}")
+            self.held.clear()
+            self.keys_dirty = False
+            self.touch_dirty = False
 
 
 def file_kind(path):
@@ -430,8 +531,15 @@ class WebUIHandler(BaseHTTPRequestHandler):
             raise ValueError("Expected a JSON object")
         return body
 
-    def _get(self, path):
+    def _optional_body(self):
+        length = self.headers.get("Content-Length", "")
+        if not length or length == "0":
+            return {}
+        return self._body()
+
+    def _get(self, path, query=None):
         server = self.server
+        query = query or {}
         if path == "/":
             self._send("text/html; charset=utf-8", GUI.read_bytes())
         elif path == "/api/status":
@@ -440,6 +548,7 @@ class WebUIHandler(BaseHTTPRequestHandler):
                 "dial_mode": server.camera.dial_mode,
                 "mode_adc": server.camera.mode_adc,
                 "sd_available": server.card.available,
+                "can_restart_process": server.camera.on_restart is not None,
             }
             try:
                 status["qemu"] = server.camera.qmp.execute("query-status")
@@ -447,6 +556,13 @@ class WebUIHandler(BaseHTTPRequestHandler):
                 status.update(qemu=None, error=str(exc))
             status["capture_stats"] = capture_stats(server.camera.qmp)
             self._json(status)
+        elif path == "/api/frame/download" or (
+            path == "/api/frame" and query.get("download", ["0"])[0] in ("1", "true", "yes")
+        ):
+            data = server.camera.frame()
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            self._headers("image/png", len(data), filename=f"z502-lcd-{stamp}.png")
+            self.wfile.write(data)
         elif path == "/api/frame":
             self._send("image/png", server.camera.frame())
         elif path == "/api/sd/list":
@@ -484,8 +600,16 @@ class WebUIHandler(BaseHTTPRequestHandler):
                 self._headers("application/zip", archive.stat().st_size, filename=archive.name)
                 shutil.copyfileobj(stream, self.wfile)
 
-    def _post(self, path):
+    def _post(self, path, _query=None):
         camera = self.server.camera
+        lifecycle = {
+            "/api/vm/pause": camera.pause,
+            "/api/vm/resume": camera.resume,
+            "/api/vm/restart": camera.restart,
+        }.get(path)
+        if lifecycle is not None:
+            self._json(lifecycle(self._optional_body()))
+            return
         handler = {
             "/api/key": camera.key,
             "/api/touch": camera.touch,
@@ -506,7 +630,8 @@ class WebUIHandler(BaseHTTPRequestHandler):
             ):
                 self._json({"error": "This console only accepts requests from its local origin"}, 403)
                 return
-            handler(urlsplit(self.path).path)
+            parts = urlsplit(self.path)
+            handler(parts.path, parse_qs(parts.query))
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             return
         except ValueError as exc:
@@ -524,18 +649,27 @@ class WebUIHandler(BaseHTTPRequestHandler):
         pass
 
 
+class WebUIServer(ThreadingHTTPServer):
+    def server_close(self):
+        camera = getattr(self, "camera", None)
+        if camera is not None:
+            camera.close()
+        super().server_close()
+
+
 def create_server(host=DEFAULT_HOST, port=DEFAULT_PORT, qmp_socket=".local/qmp.sock",
-                  sd_image=None, qemu_img="qemu-img", *, dry_run=False, qmp=None):
+                  sd_image=None, qemu_img="qemu-img", *, dry_run=False, qmp=None,
+                  on_restart=None, session_dir=None):
     if host not in (DEFAULT_HOST, "localhost"):
         raise ValueError("WebUI can only listen on 127.0.0.1")
     if qmp is None:
         qmp = MockQmp() if dry_run else QmpClient(qmp_socket)
-    server = ThreadingHTTPServer((DEFAULT_HOST, port), WebUIHandler)
+    server = WebUIServer((DEFAULT_HOST, port), WebUIHandler)
     port = server.server_port
     server.allowed_hosts = {f"{name}:{port}" for name in (DEFAULT_HOST, "localhost")}
     if port == 80:
         server.allowed_hosts.update((DEFAULT_HOST, "localhost"))
-    server.camera = Camera(qmp)
+    server.camera = Camera(qmp, on_restart=on_restart, session_dir=session_dir)
     server.card = Card(sd_image, qemu_img, dry_run)
     server.mode = "dry-run" if dry_run else "qmp"
     return server

@@ -54,12 +54,12 @@ class WebUITests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
 
-    def request(self, path, body=None, *, headers=None, server=None):
+    def request(self, path, body=None, *, method=None, headers=None, server=None):
         server = server or self.server
         headers = dict(headers or {})
-        method = "GET"
+        if method is None:
+            method = "GET" if body is None else "POST"
         if body is not None:
-            method = "POST"
             headers.setdefault("Content-Type", "application/json")
             body = json.dumps(body).encode()
         connection = HTTPConnection(*server.server_address, timeout=4)
@@ -319,6 +319,161 @@ class WebUITests(unittest.TestCase):
         for marker in ("count-d980", "count-he", "count-jpeg", "count-he-acks",
                        "capture-counts", "badge", "paired", "/api/sd/file/"):
             self.assertIn(marker, html)
+
+    def test_index_has_lifecycle_and_download_controls(self):
+        html = self.request("/")[2].decode()
+        for marker in (
+            'id="vm-pause"',
+            'id="vm-resume"',
+            'id="vm-restart"',
+            'id="vm-status"',
+            'id="download-frame"',
+            "/api/frame/download",
+            "/api/vm/",
+        ):
+            self.assertIn(marker, html)
+
+    def test_vm_pause_resume_and_status(self):
+        status = self.get_json("/api/status")
+        self.assertEqual(status["qemu"], {"status": "running", "running": True})
+        self.assertFalse(status["can_restart_process"])
+
+        paused = self.get_json("/api/vm/pause", {})
+        self.assertEqual(paused, {
+            "ok": True,
+            "action": "pause",
+            "qemu": {"status": "paused", "running": False},
+        })
+        self.assertEqual(self.get_json("/api/status")["qemu"],
+                         {"status": "paused", "running": False})
+        self.assertIn(("stop", None), self.qmp.calls)
+
+        # Lifecycle endpoints also accept empty POST bodies.
+        code, headers, payload = self.request("/api/vm/resume", method="POST")
+        self.assertEqual(code, 200, payload)
+        self.assertEqual(headers.get_content_type(), "application/json")
+        resumed = json.loads(payload)
+        self.assertEqual(resumed, {
+            "ok": True,
+            "action": "resume",
+            "qemu": {"status": "running", "running": True},
+        })
+        self.assertEqual(self.get_json("/api/status")["qemu"],
+                         {"status": "running", "running": True})
+        self.assertIn(("cont", None), self.qmp.calls)
+
+    def test_vm_restart_qmp_resets_state_and_releases_inputs(self):
+        self.get_json("/api/key", {"key": "half", "action": "press"})
+        self.get_json("/api/key", {"key": "full", "action": "press"})
+        self.get_json("/api/key", {"key": "full", "action": "release"})
+        self.assertEqual(self.get_json("/api/status")["capture_stats"]["d980_frames"], 1)
+
+        self.qmp.calls.clear()
+        reply = self.get_json("/api/vm/restart", {})
+        self.assertEqual(reply, {
+            "ok": True,
+            "action": "restart",
+            "mode": "qmp",
+            "qemu": {"status": "running", "running": True},
+        })
+        self.assertEqual(self.qmp.calls[0],
+                         ("qom-set", {"path": "/machine", "property": "mcu-keys", "value": ""}))
+        self.assertEqual(self.qmp.calls[1], ("system_reset", None))
+        self.assertEqual(self.qmp.resets, 1)
+        self.assertEqual(self.server.camera.held, set())
+        self.assertEqual(self.get_json("/api/status")["capture_stats"],
+                         {"d980_frames": 0, "he_jobs": 0, "he_acks": 0, "jpeg_jobs": 0})
+
+    def test_vm_restart_qmp_warns_when_disconnected_after_reset(self):
+        class ResetShutdownQmp:
+            def __init__(self):
+                self.alive = True
+
+            def execute(self, command, _arguments=None):
+                if command == "system_reset":
+                    self.alive = False
+                    return {}
+                if command == "query-status":
+                    if not self.alive:
+                        raise QmpError("connection closed")
+                    return {"status": "running", "running": True}
+                raise QmpError("unexpected")
+
+        server = create_server(port=0, qmp=ResetShutdownQmp())
+        self.serve(server)
+        reply = self.get_json("/api/vm/restart", {}, server=server)
+        self.assertTrue(reply["ok"])
+        self.assertEqual(reply["mode"], "qmp")
+        self.assertIsNone(reply["qemu"])
+        self.assertIn("-no-reboot", reply["warning"])
+
+    def test_vm_restart_process_callback_overrides_system_reset(self):
+        restarts = []
+
+        def on_restart():
+            restarts.append("restarted")
+            return {"restarts": len(restarts)}
+
+        qmp = RecordingQmp()
+        server = create_server(port=0, dry_run=True, qmp=qmp, on_restart=on_restart)
+        self.serve(server)
+        self.assertTrue(self.get_json("/api/status", server=server)["can_restart_process"])
+
+        self.get_json("/api/key", {"key": "menu", "action": "press"}, server=server)
+        qmp.calls.clear()
+        reply = self.get_json("/api/vm/restart", {}, server=server)
+        self.assertEqual(reply, {
+            "ok": True,
+            "action": "restart",
+            "mode": "process",
+            "qemu": {"status": "running", "running": True},
+            "restarts": 1,
+        })
+        self.assertEqual(restarts, ["restarted"])
+        self.assertEqual(server.camera.held, set())
+        self.assertNotIn("system_reset", [cmd for cmd, _ in qmp.calls])
+
+    def test_frame_download_endpoint_and_query_param(self):
+        for path in ("/api/frame/download", "/api/frame?download=1"):
+            with self.subTest(path=path):
+                code, headers, frame = self.request(path)
+                self.assertEqual(code, 200, frame[:200])
+                self.assertEqual(headers.get_content_type(), "image/png")
+                disposition = headers["Content-Disposition"]
+                self.assertIn("attachment", disposition)
+                self.assertIn("z502-lcd-", disposition)
+                self.assertIn('.png"', disposition)
+                self.assertEqual(frame[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(struct.unpack(">II", frame[16:24]), (720, 480))
+
+    def test_owned_session_dir_is_unique_and_cleaned_on_close(self):
+        s1 = create_server(port=0, dry_run=True)
+        s2 = create_server(port=0, dry_run=True)
+        d1 = s1.camera.session_dir
+        d2 = s2.camera.session_dir
+        try:
+            self.assertNotEqual(d1, d2)
+            self.assertTrue(d1.is_dir())
+            self.assertTrue(d2.is_dir())
+            s1.camera.frame()
+            self.assertFalse((d1 / "frame.ppm").exists())
+        finally:
+            s1.server_close()
+            s2.server_close()
+        self.assertFalse(d1.exists())
+        self.assertFalse(d2.exists())
+
+    def test_vm_controls_unavailable_qmp_return_503(self):
+        class OfflineQmp:
+            def execute(self, *_):
+                raise QmpError("monitor offline")
+
+        server = create_server(port=0, qmp=OfflineQmp())
+        self.serve(server)
+        for path in ("/api/vm/pause", "/api/vm/resume", "/api/vm/restart"):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path, {}, server=server)[0], 503)
+        self.assertEqual(self.request("/api/frame/download", server=server)[0], 503)
 
     def test_ppm_scaling_keeps_leading_newline_in_pixels(self):
         ppm = b"P6\n2 1\n255\n" + b"\x0a\x14\x1e\x28\x32\x3c"

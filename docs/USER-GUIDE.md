@@ -21,6 +21,27 @@ wsl.exe --exec python3 tools/build.py --source ../qemu-10.2.4 --jobs 12
 
 ## 2. 一键启动与本地 WebUI 交互
 
+### 2.1 Windows 一键入口 `z502.ps1`
+
+根目录的 `z502.ps1` 把常用 WSL 命令包成单行动作，路径全部由 `$PSScriptRoot` 与 `wslpath` 推导，不写死主机路径。
+
+```powershell
+.\z502.ps1 build       # WSL 离线构建 QEMU（tools/build.py，默认 -Jobs 12）
+.\z502.ps1 webui       # QEMU + WebUI 一键：自动带 --lens --battery-standin --dx-pattern colorbars --qmp-socket /tmp/z502.sock
+.\z502.ps1 run         # 仅 QEMU，自动带同样的交互标志
+.\z502.ps1 verify      # check_project + audit_release_readiness --strict + tools/m7_evidence.py
+.\z502.ps1 movie       # M7 stock 录影整机探针（tests/m7_movie_live.py --contact --stock-menu）+ m7_evidence
+.\z502.ps1 smoke       # tools/run_smoke_suite.py --wsl-quick
+.\z502.ps1 dashboard   # tools/dashboard.py
+.\z502.ps1 evidence    # 只跑 tools/m7_evidence.py
+.\z502.ps1 help
+```
+
+- `webui` / `run` 自动追加 `--lens --battery-standin --dx-pattern colorbars --qmp-socket /tmp/z502.sock`，并在 `.local/seeds/nand.img` 存在且未显式指定 `-NandSeed` 时补 `--nand-seed`；启动前会清掉残留的 `/tmp/z502.sock`。
+- 常用开关：`-Port`（WebUI 端口，默认 8765）、`-Mode`、`-ZPlugin <path>`、`-Qemu <path>`、`-NandSeed <path>`、`-RecordSeconds` / `-StopSeconds`（movie）、`-KeepSession`、`-DryRun`。动作后的剩余参数原样透传给下层命令。
+
+### 2.2 `tools/launch_z502.py` 启动与参数
+
 `tools/launch_z502.py` 统一编排 QEMU 启动参数、只读 NAND 种子拷贝、稀疏虚拟 SD 卡、DX Bayer 传感器帧与本地 WebUI（默认仅监听 `127.0.0.1`）。
 
 ```powershell
@@ -57,6 +78,17 @@ wsl.exe --exec python3 tools/webui.py --qmp-socket .local/qmp.sock --sd-image .l
 ```
 
 `z502_webui` 内置 9 档模式拨盘控件（`P`/`S`/`A`/`M`/`U1`/`U2`/`U3`/`SCN`/`AUTO`），点击按钮发送 `POST /api/mode`（支持 `{"mode": "M"}` 或 `{"adc": 1531}`，`0..4095`），界面通过 `GET /api/status` 返回的 `dial_mode` 与 `mode_adc` 字段同步当前档位状态。
+
+### 2.3 WebUI 生命周期控制与临时会话
+
+WebUI 顶栏的 **Pause** / **Resume** / **Restart** 按钮分别调用 `POST /api/vm/pause`、`POST /api/vm/resume`、`POST /api/vm/restart`。Pause / Resume 发送 QMP `stop` / `cont`；`--webui` 托管启动时 Restart 由 `tools/launch_z502.py` 的托管会话结束进程并按原计划重新拉起 QEMU（同时刷新一次性 NAND 副本），单独用 `tools/webui.py` 连接时退回 QMP `system_reset`，若 QEMU 因 `-no-reboot` 退出则返回 `warning`。`GET /api/status` 的 `can_restart_process` 字段表示是否支持进程级重启。LCD 面板右上角的 **Download PNG** 链接（`GET /api/frame/download`，等价 `GET /api/frame?download=1`）直接下载当前 720×480 帧，文件名 `z502-lcd-<timestamp>.png`。
+
+`tools/launch_z502.py` 的每次自动启动使用独立临时会话目录（`.local/runs/launch-<YYYYMMDD-HHMMSS>-<8hex>`），在其中创建临时稀疏 SD 卡与 NAND 副本；按 Ctrl+C、收到 SIGTERM/SIGBREAK 或异常退出时按进程组回收后台 QEMU，并删除临时卡与自动会话目录（`--keep-session` 可保留）。`z502_webui` 的 `Camera` 自持 `TemporaryDirectory` 存放 `screendump` 的 `frame.ppm`，在 `server_close()` 时回收。
+
+### 2.4 M7 整机录影与 Open Gate 诊断
+
+- stock 4K 29.97p 10-bit H.265 录停双轨验收：WSL 运行 `python3 -B tests/m7_movie_live.py --contact --stock-menu`，再用 `python3 tools/m7_evidence.py` 复核（至少 150 帧、5 秒，`nb_streams=2` 的 `hvc1` + `soun` 双轨，`ffmpeg -v error -xerror` 全轨解码）。证据见 [M7-movie-h265.md](evidence/M7-movie-h265.md)。
+- Open Gate `3840×2560` 的 `video_main` 拒收点归因：并非 QEMU `video-main-output` 模型过严，而是 V11 / V12 `WL.PATCH` 未同步上游 `engine1542` 缩放器高度（`0x15423330` 等仍是 2160）。证据见 [M7-opengate-diag.md](evidence/M7-opengate-diag.md)。
 
 ## 3. 看板与全量测试
 

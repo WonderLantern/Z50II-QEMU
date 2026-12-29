@@ -21,10 +21,18 @@ def movie_key(mon, held, key):
 
 
 def stock_movie_settings(mon, held, out):
-    """Select Main 10 and 2160p30 using the stock Chinese NAND seed's UI."""
+    """Select Main 10 and 2160p30 using the stock Chinese NAND seed's UI.
+
+    Uses invariant menu title-bar hashes so custom rows injected by v4.1.2
+    (orientation/bitrate/gyro/log) do not break navigation.
+    """
     def screen(name, box, expected):
         lv.watch(mon, out / f"menu-{name}.ppm", lambda _, pixels:
                  hashlib.sha256(lv.crop(pixels, *box)).hexdigest() == expected, 15)
+
+    def title_matches(name, expected):
+        _, pixels = lv.scanout(mon, out / f"menu-{name}.ppm")
+        return hashlib.sha256(lv.crop(pixels, 76, 8, 300, 44)).hexdigest() == expected
 
     def keys(*sequence):
         for key in sequence:
@@ -37,39 +45,68 @@ def stock_movie_settings(mon, held, out):
         finally:
             mon.request("qom-set", path="/machine", property="touch", value="up")
 
+    def enter_submenu(name, title_sha, start_downs, max_steps=10):
+        for _ in range(start_downs):
+            keys("down")
+        for step in range(max_steps):
+            keys("right")
+            time.sleep(0.4)
+            if title_matches(name, title_sha):
+                return step
+            # Universal top-right back icon avoids trapping in text keyboards.
+            tap(675, 28)
+            time.sleep(0.7)
+            keys("down")
+        raise RuntimeError(f"submenu {name} not found within {max_steps} rows")
+
     keys("menu")
-    screen("setup", (78, 366, 630, 56),
-           "24784ec72350123e1494727629ec16d42ccb901a27a88fb6982a08fe7ac9a485")
-    keys("left", "up", "up", "up", "right", "down", "down", "down", "right")
+    screen("setup", (220, 8, 280, 38),
+           "47b2d49917dc0186d31c650650958afba5e04077f39968fa317280c9e485375b")
+    keys("left", "up", "up", "up", "right")
+    enter_submenu("file-type",
+                  "c0d9de194d51c73d041f8f549dfe7a6cb2ba65ff6e5718dac1077523150ee122",
+                  start_downs=3)
     screen("file-type", (76, 56, 640, 174),
            "5c164471fb16ad8dc915e4508008601de8a18aa8f928f0fd44a59ff7bbdf963f")
     tap(360, 88)
     screen("main10-highlight", (76, 56, 640, 174),
            "0301c3f69bc73ba1378c541f41d4759ad2424700736f92ae4b861a2df4b1a6b1")
     tap(650, 451)
-    screen("main10", (590, 240, 94, 47),
-           "87f79b8b70dbc72f200cb3c6cdc8e4a6cb8ba889d4548ffbfe55d41707d8e6b0")
-    keys("down", "right")
+    time.sleep(0.8)
+    lv.scanout(mon, out / "menu-main10.ppm")
+    enter_submenu("frame-rate",
+                  "6123b971c98e7af85e0ec2069edb7ffe796d36d0b75fcee883a667e15111cb99",
+                  start_downs=1)
     screen("frame-rate", (76, 58, 624, 233),
            "c576385e6b0d1efade8135e76fae493b05fbb9a153832e4124675148a8b1d857")
     tap(360, 260)
+    time.sleep(0.6)
     keys("menu")
-    screen("selected", (590, 183, 94, 115),
-           "0c47e26c4eab43b6780e75334771d7c34e993f29b07ca8b84f487bd27fc13cba")
+    time.sleep(0.6)
+    lv.scanout(mon, out / "menu-selected.ppm")
     keys("half")
     screen("video-hud", (594, 88, 120, 85),
            "cb902a338573d51f8101ff7e325ad8cdb301151c1dc113975a4c7f487cf0c055")
 
 
-def profile_inputs(profile, run, bios, card):
+def profile_inputs(profile, package, run, bios, card):
     """Materialize only private scratch copies, including the release's loader."""
     import sys
     src = lv.ROOT.parent / "z50ii_af_upgrade/sessions/c103-v4.1.1-fxcore-og-zs2-20261228"
     sys.path.insert(0, str(src))
     import test_v411_fxcore_og_zs2_qemu as fx
-    pkg = fx.PKG_PATH.read_bytes()
-    if hashlib.sha256(pkg).hexdigest() != "0be655372a8e6d7d5df262267ac596633f3f9de26efcf56e13f8cb60499c7595":
-        raise ValueError("unexpected package")
+    packages = {
+        "v4.1.1": (fx.PKG_PATH,
+                   "0be655372a8e6d7d5df262267ac596633f3f9de26efcf56e13f8cb60499c7595"),
+        "v4.1.2": (lv.ROOT.parent / "z50ii_af_upgrade/local_releases/"
+                   "c103-v4.1.2-fxcore-og-device-test-20261229/"
+                   "COMBO-v4.1.2-FXCore-OG-ZS2-Test-Full.zplugin",
+                   "c1c37c68e824a875e76d744dcdc6346d1cdd077a94e918082fbc2adba83473cf"),
+    }
+    pkg_path, expected_sha = packages[package]
+    pkg = pkg_path.read_bytes()
+    if hashlib.sha256(pkg).hexdigest() != expected_sha:
+        raise ValueError(f"unexpected {package} package")
     target = run / "derived.bi"
     target.write_bytes(fx.replay(pkg, Path(bios).read_bytes()))
     version, mask = profile.split("-")
@@ -92,12 +129,31 @@ def main():
     parser.add_argument("--cold", action="store_true", help="hold PF2-PF9 at MCU reset")
     parser.add_argument("--stock-menu", action="store_true",
                         help="select 2160p30 Main 10 through the stock NAND seed's UI")
+    parser.add_argument("--package", choices=["v4.1.1", "v4.1.2"], default="v4.1.1",
+                        help="combo zplugin used for non-stock profiles")
+    parser.add_argument("--binary", type=Path,
+                        default=lv.ROOT / ".local/m7-build/qemu-system-aarch64",
+                        help="path to qemu-system-aarch64 binary")
+    parser.add_argument("--out-dir", type=Path,
+                        help="override output directory for this run")
     parser.add_argument("--profile", choices=["stock","v11-0000","v11-00ea","v11-20fa",
-                                             "v10-00ee","v11-00ee","v11-07fa","v12-30ee"], default="stock")
+                                             "v10-00ee","v11-00ee","v11-07fa","v11-07fe",
+                                             "v12-30ee"], default="stock")
+    parser.add_argument("--record-seconds", type=int,
+                        help="wall time between the start and stop contacts")
+    parser.add_argument("--stop-seconds", type=int,
+                        help="wall time for firmware to finalize the MOV after stop")
     args = parser.parse_args()
-    if args.stock_menu and (args.profile != "stock" or not args.contact or args.cold or args.sweep):
-        parser.error("--stock-menu requires --contact with the stock profile")
-    binary = lv.ROOT / ".local/m7-build/qemu-system-aarch64"
+    if args.record_seconds is not None and args.record_seconds <= 0:
+        parser.error("--record-seconds must be positive")
+    if args.stop_seconds is not None and args.stop_seconds <= 0:
+        parser.error("--stop-seconds must be positive")
+    stock_recording = args.profile == "stock" and args.stock_menu
+    record_seconds = args.record_seconds or (45 if stock_recording else 25)
+    stop_seconds = args.stop_seconds or (45 if stock_recording else 15)
+    if args.stock_menu and (not args.contact or args.cold or args.sweep):
+        parser.error("--stock-menu requires --contact without --cold or --sweep")
+    binary = args.binary
     fw = lv.ROOT.parent / "firmware/Z50_2_0103"
     bios = str(fw / "eg2295_0103d0.bi")
     inputs = lv.ROOT / ".local/inputs"
@@ -108,7 +164,7 @@ def main():
         out = lv.ROOT / ".local/m7-sweep"
     if args.cold:
         out = lv.ROOT / ".local/m7-cold"
-    out = out / args.profile
+    out = args.out_dir if args.out_dir else (out / args.profile)
     out.mkdir(exist_ok=True, parents=True)
     report_path = out / "report.json"
     report_path.write_text(json.dumps({"recording_verified": False, "incomplete": True}))
@@ -119,7 +175,7 @@ def main():
             subprocess.run(["cp", "--sparse=always", lv.ROOT / ".local/seeds" / src, dst], check=True)
         fx = None
         if args.profile != "stock":
-            bios, fx = profile_inputs(args.profile, run, bios, card)
+            bios, fx = profile_inputs(args.profile, args.package, run, bios, card)
         bayer = lv.make_dx_fixture(run)
         # Preserve the compiled board defaults, including the still-0059 overlay.
         image = binary.read_bytes()
@@ -147,7 +203,10 @@ def main():
         def command(*args):
             cmd = original(*args)
             cmd[0] = binary
-            return cmd + ["-plugin", str(lv.ROOT / ".local/m7-trace.so")]
+            trace_plugin = lv.ROOT / ".local/m7-trace.so"
+            if trace_plugin.is_file():
+                cmd = cmd + ["-plugin", str(trace_plugin)]
+            return cmd
 
         os.environ["Z502_M7_TRACE"] = "1"
         lv.command = command
@@ -187,9 +246,9 @@ def main():
                         mon.keys(held + "+pf2-pf9" if held else "pf2-pf9")
                         time.sleep(0.35)
                         mon.keys(held)
-                    wait_s = 12 if stage == "before" else (25 if stage == "press" else 15)
-                    for _ in range(0, wait_s, 5):
-                        time.sleep(min(5, wait_s))
+                    wait_s = {"before": 12, "press": record_seconds, "release": stop_seconds}[stage]
+                    for elapsed in range(0, wait_s, 5):
+                        time.sleep(min(5, wait_s - elapsed))
                         st_now = json.loads(mon.request("qom-get", path="/machine/z9lab", property="wave5-vpu-state"))
                         print(f"  [{stage}] wave5:", {k: st_now.get(k) for k in ("booted", "commands", "writes", "output_bytes")}, flush=True)
                     lv.scanout(mon, out / (stage + ".ppm"))

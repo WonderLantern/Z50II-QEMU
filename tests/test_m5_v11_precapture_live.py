@@ -179,6 +179,67 @@ class TestM5V11PreCaptureLive(unittest.TestCase):
                     self.assertTrue((scen_dir / "timeline.json").is_file())
                     self.assertTrue((scen_dir / "timing_audit.json").is_file())
 
+    def test_safe_qmp_cleanup_handles_broken_pipe(self) -> None:
+        class _DeadMonitor:
+            def __init__(self) -> None:
+                self.keys_calls: list[str] = []
+
+            def request(self, action: str, **arguments):
+                raise BrokenPipeError("[Errno 32] Broken pipe")
+
+            def keys(self, value: str) -> None:
+                self.keys_calls.append(value)
+                raise BrokenPipeError("[Errno 32] Broken pipe")
+
+        monitor = _DeadMonitor()
+        release_ns = live_runner._safe_qmp_cleanup(monitor, 0)
+        self.assertEqual(release_ns, 0)
+        self.assertEqual(monitor.keys_calls, [""])
+
+        release_ns = live_runner._safe_qmp_cleanup(monitor, 123456)
+        self.assertEqual(release_ns, 123456)
+        self.assertEqual(monitor.keys_calls, ["", ""])
+
+    def test_full_press_poll_interval_avoids_qmp_storm(self) -> None:
+        self.assertGreaterEqual(live_runner.FULL_PRESS_POLL_S, 0.005)
+        self.assertLessEqual(live_runner.FULL_PRESS_POLL_S, 0.02)
+
+    def test_drain_idle_mismatch_bailout_prevents_auto_off(self) -> None:
+        current = {"nef_count": 17, "jpg_count": 0}
+        limit = 30_000_000_000
+        since, abort = live_runner._should_abort_idle_mismatch(
+            hud_ready=True, current=current, count_ok=False,
+            mismatch_since_ns=None, now_ns=10_000_000_000, limit_ns=limit,
+        )
+        self.assertEqual(since, 10_000_000_000)
+        self.assertFalse(abort)
+
+        # Active SD flush advances virtual time slowly; must not abort early.
+        since, abort = live_runner._should_abort_idle_mismatch(
+            hud_ready=True, current=current, count_ok=False,
+            mismatch_since_ns=since, now_ns=10_500_000_000, limit_ns=limit,
+        )
+        self.assertFalse(abort)
+
+        since, abort = live_runner._should_abort_idle_mismatch(
+            hud_ready=True, current=current, count_ok=False,
+            mismatch_since_ns=since, now_ns=39_999_999_999, limit_ns=limit,
+        )
+        self.assertFalse(abort)
+
+        since, abort = live_runner._should_abort_idle_mismatch(
+            hud_ready=True, current=current, count_ok=False,
+            mismatch_since_ns=since, now_ns=40_000_000_000, limit_ns=limit,
+        )
+        self.assertTrue(abort)
+
+        since, abort = live_runner._should_abort_idle_mismatch(
+            hud_ready=False, current=current, count_ok=False,
+            mismatch_since_ns=since, now_ns=41_000_000_000, limit_ns=limit,
+        )
+        self.assertIsNone(since)
+        self.assertFalse(abort)
+
 
 if __name__ == "__main__":
     unittest.main()

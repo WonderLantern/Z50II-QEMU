@@ -36,6 +36,10 @@ if str(ROOT / "tools") not in sys.path:
 DEFAULT_EG_PATCH = Path(".local/inputs/eg_v11.bi")
 DEFAULT_NAND_SEED = Path(".local/m0-6/nand_prov.img")
 DEFAULT_OUT_ROOT = Path(".local/runs/m5-v11-precapture-live")
+FULL_PRESS_POLL_S = 0.005
+DRAIN_POLL_S = 0.5
+DRAIN_IDLE_MISMATCH_VIRTUAL_NS = 30_000_000_000
+QMP_DISCONNECT_ERRORS = (BrokenPipeError, ConnectionResetError, TimeoutError, OSError)
 
 HSFC_MODE_ADDR = 0x0A03CE7A48
 PRE_MENU_TOUCH: dict[str, tuple[int, int]] = {
@@ -785,6 +789,44 @@ def _configure_mode_with_pre(monitor, scenario_dir: Path, mode: str, pre_setting
     lv.check_live_channel(monitor, 5)
 
 
+def _safe_qmp_cleanup(monitor, release_ns: int) -> int:
+    """Release shutter keys and snapshot virtual time without masking an active error."""
+    if not release_ns:
+        try:
+            release_ns = _virtual_now_ns(monitor)
+        except QMP_DISCONNECT_ERRORS + (RuntimeError,):
+            pass
+    try:
+        monitor.keys("")
+    except QMP_DISCONNECT_ERRORS + (RuntimeError,):
+        pass
+    return release_ns
+
+
+def _should_abort_idle_mismatch(
+    *,
+    hud_ready: bool,
+    current: Mapping[str, Any] | None,
+    count_ok: bool,
+    mismatch_since_ns: int | None,
+    now_ns: int,
+    limit_ns: int = DRAIN_IDLE_MISMATCH_VIRTUAL_NS,
+) -> tuple[int | None, bool]:
+    """Stop drain in virtual_ns before EXPEED auto-off (Z63_POWER -> BrokenPipeError)."""
+    if hud_ready and current is not None and not count_ok:
+        if mismatch_since_ns is None:
+            return now_ns, False
+        return mismatch_since_ns, (now_ns - mismatch_since_ns) >= limit_ns
+    return None, False
+
+
+def _read_log_tail(log_path: Path, max_lines: int = 40) -> list[str]:
+    if not log_path.is_file():
+        return []
+    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return [sanitize_text(line) for line in lines[-max_lines:]]
+
+
 def run_live_scenario(
     plan: Mapping[str, Any],
     *,
@@ -827,99 +869,142 @@ def run_live_scenario(
     release_ns = 0
     finish_ns = 0
     final_hud_ok = False
+    qmp_error: str | None = None
+    camera_error: str | None = None
+    drain_error: str | None = None
 
-    with lv.camera(machine, bios, nand_copy, bayer, card_copy, scenario_dir / "cam") as monitor:
-        lv.boot(monitor, scenario_dir, bayer, float(plan["timeout_s"]))
-        _configure_mode_with_pre(monitor, scenario_dir, mode, spec.pre_menu_setting)
-        hsfc_mode = _read_hsfc_mode_readonly(monitor)
-        lv.require(
-            hsfc_mode == int(plan["expected_hsfc_mode"]),
-            f"HSFC_MODE mismatch for {mode}: got {hsfc_mode}, expected {plan['expected_hsfc_mode']}",
-        )
-
-        try:
-            half_press_ns = _virtual_now_ns(monitor)
-            monitor.keys("half")
-            lv.watch(
-                monitor,
-                scenario_dir / "green.ppm",
-                lambda _, p: stock_c15.indicator(p) == stock_c15.GREEN,
-                12,
+    try:
+        with lv.camera(machine, bios, nand_copy, bayer, card_copy, scenario_dir / "cam") as monitor:
+            lv.boot(monitor, scenario_dir, bayer, float(plan["timeout_s"]))
+            _configure_mode_with_pre(monitor, scenario_dir, mode, spec.pre_menu_setting)
+            hsfc_mode = _read_hsfc_mode_readonly(monitor)
+            lv.require(
+                hsfc_mode == int(plan["expected_hsfc_mode"]),
+                f"HSFC_MODE mismatch for {mode}: got {hsfc_mode}, expected {plan['expected_hsfc_mode']}",
             )
-            pre_ready_ns = _virtual_now_ns(monitor)
-            target_half_ns = spec.half_hold_virtual_ms * 1_000_000
-            deadline = time.monotonic() + 20.0
-            while _virtual_now_ns(monitor) - pre_ready_ns < target_half_ns:
-                lv.require(time.monotonic() < deadline, "virtual sensor clock stalled in half-press")
-                stock_c15.sample(monitor, scenario_dir / "holding.ppm")
-                time.sleep(0.1)
-            lv.require(not export(card_copy)["files"], "media written before full-press")
 
-            if mode == "C15" and scenario == "15+3":
-                # The sensor clock ticks at 30 Hz. C15 consumes one
-                # capture opportunity every two ticks.
-                start = stock_c15.state(monitor, stock_c15.CHANNEL)
-                full_press_ns = start["ticks"] * start["period_ns"]
-                monitor.keys("half+full")
-                target = start["ticks"] + 2 * spec.post_frames_target
-                full_deadline = time.monotonic() + 10.0
-                while True:
-                    now = stock_c15.state(monitor, stock_c15.CHANNEL)
-                    if now["ticks"] > start["ticks"] and full_consumer_ns is None:
-                        full_consumer_ns = now["ticks"] * now["period_ns"]
-                    if now["ticks"] >= target:
-                        release_ns = now["ticks"] * now["period_ns"]
-                        break
-                    lv.require(time.monotonic() < full_deadline, "sensor clock stalled in full-press")
-                    time.sleep(0.002)
-            elif spec.performs_full_press:
-                full_press_ns = _virtual_now_ns(monitor)
-                monitor.keys("half+full")
-                target_full_ns = max(spec.full_hold_virtual_ms * 1_000_000, 50_000_000)
-                full_deadline = time.monotonic() + 10.0
-                while _virtual_now_ns(monitor) - full_press_ns < target_full_ns:
-                    lv.require(time.monotonic() < full_deadline, "sensor clock stalled in full-press")
-                    stock_c15.sample(monitor, scenario_dir / "full.ppm")
-                    if full_consumer_ns is None:
-                        full_consumer_ns = _virtual_now_ns(monitor)
-                    time.sleep(0.08)
-        finally:
-            if not release_ns:
-                release_ns = _virtual_now_ns(monitor)
-            monitor.keys("")
-
-        # Wait for SD flush and PRE HUD recovery.
-        drain_deadline = time.monotonic() + float(plan["drain_timeout_s"])
-        stable_since: float | None = None
-        last_manifest: dict[str, Any] | None = None
-        while time.monotonic() < drain_deadline:
-            pixels = stock_c15.sample(monitor, scenario_dir / "post.ppm")
             try:
-                current = export(card_copy)
-            except (ValueError, OSError):
-                current = None
-            if current != last_manifest:
-                stable_since = None
-                last_manifest = current
-            hud_ready = stock_c15.live(pixels) and stock_c15.indicator(pixels) == stock_c15.PRE
-            count_ok = (
-                current is not None
-                and current["jpg_count"] == 0
-                and (
-                    (plan["expected_nef"] is not None and current["nef_count"] == plan["expected_nef"])
-                    or (plan["expected_nef"] is None and current["nef_count"] >= plan["min_nef"])
+                half_press_ns = _virtual_now_ns(monitor)
+                monitor.keys("half")
+                lv.watch(
+                    monitor,
+                    scenario_dir / "green.ppm",
+                    lambda _, p: stock_c15.indicator(p) == stock_c15.GREEN,
+                    12,
                 )
-            )
-            if hud_ready and count_ok:
-                if stable_since is None:
-                    stable_since = time.monotonic()
-                elif time.monotonic() - stable_since >= 2.5:
-                    final_hud_ok = True
+                pre_ready_ns = _virtual_now_ns(monitor)
+                target_half_ns = spec.half_hold_virtual_ms * 1_000_000
+                deadline = time.monotonic() + 20.0
+                while _virtual_now_ns(monitor) - pre_ready_ns < target_half_ns:
+                    lv.require(time.monotonic() < deadline, "virtual sensor clock stalled in half-press")
+                    stock_c15.sample(monitor, scenario_dir / "holding.ppm")
+                    time.sleep(0.1)
+                lv.require(not export(card_copy)["files"], "media written before full-press")
+
+                if mode == "C15" and scenario == "15+3":
+                    # The sensor clock ticks at 30 Hz. C15 consumes one
+                    # capture opportunity every two ticks. Poll at 15 ms instead
+                    # of 2 ms to avoid flooding QEMU's BQL main loop with QMP
+                    # requests while remaining well inside one 33 ms tick.
+                    start = stock_c15.state(monitor, stock_c15.CHANNEL)
+                    full_press_ns = start["ticks"] * start["period_ns"]
+                    monitor.keys("half+full")
+                    target = start["ticks"] + 2 * spec.post_frames_target
+                    full_deadline = time.monotonic() + 10.0
+                    while True:
+                        now = stock_c15.state(monitor, stock_c15.CHANNEL)
+                        if now["ticks"] > start["ticks"] and full_consumer_ns is None:
+                            full_consumer_ns = now["ticks"] * now["period_ns"]
+                        if now["ticks"] >= target:
+                            release_ns = now["ticks"] * now["period_ns"]
+                            break
+                        lv.require(time.monotonic() < full_deadline, "sensor clock stalled in full-press")
+                        time.sleep(FULL_PRESS_POLL_S)
+                elif spec.performs_full_press:
+                    full_press_ns = _virtual_now_ns(monitor)
+                    monitor.keys("half+full")
+                    target_full_ns = max(spec.full_hold_virtual_ms * 1_000_000, 50_000_000)
+                    full_deadline = time.monotonic() + 10.0
+                    while _virtual_now_ns(monitor) - full_press_ns < target_full_ns:
+                        lv.require(time.monotonic() < full_deadline, "sensor clock stalled in full-press")
+                        stock_c15.sample(monitor, scenario_dir / "full.ppm")
+                        if full_consumer_ns is None:
+                            full_consumer_ns = _virtual_now_ns(monitor)
+                        time.sleep(0.08)
+            finally:
+                release_ns = _safe_qmp_cleanup(monitor, release_ns)
+
+            # Wait for SD flush and PRE HUD recovery.
+            drain_deadline = time.monotonic() + float(plan["drain_timeout_s"])
+            stable_since: float | None = None
+            mismatch_since_ns: int | None = None
+            last_manifest: dict[str, Any] | None = None
+            while time.monotonic() < drain_deadline:
+                try:
+                    pixels = stock_c15.sample(monitor, scenario_dir / "post.ppm")
+                except QMP_DISCONNECT_ERRORS as exc:
+                    qmp_error = f"drain post.ppm: {type(exc).__name__}: {exc}"
                     break
-            else:
-                stable_since = None
-            time.sleep(0.5)
-        finish_ns = _virtual_now_ns(monitor)
+                try:
+                    current = export(card_copy)
+                except (ValueError, OSError):
+                    current = None
+                if current != last_manifest:
+                    stable_since = None
+                    mismatch_since_ns = None
+                    last_manifest = current
+                hud_ready = stock_c15.live(pixels) and stock_c15.indicator(pixels) == stock_c15.PRE
+                count_ok = (
+                    current is not None
+                    and current["jpg_count"] == 0
+                    and (
+                        (plan["expected_nef"] is not None and current["nef_count"] == plan["expected_nef"])
+                        or (plan["expected_nef"] is None and current["nef_count"] >= plan["min_nef"])
+                    )
+                )
+                now_mono = time.monotonic()
+                if hud_ready and count_ok:
+                    mismatch_since_ns = None
+                    if stable_since is None:
+                        stable_since = now_mono
+                    elif now_mono - stable_since >= 2.5:
+                        final_hud_ok = True
+                        break
+                else:
+                    stable_since = None
+                    if hud_ready and current is not None and not count_ok:
+                        try:
+                            now_virtual_ns = _virtual_now_ns(monitor)
+                        except QMP_DISCONNECT_ERRORS as exc:
+                            qmp_error = f"drain virtual_now_ns: {type(exc).__name__}: {exc}"
+                            break
+                        mismatch_since_ns, abort_idle = _should_abort_idle_mismatch(
+                            hud_ready=hud_ready,
+                            current=current,
+                            count_ok=count_ok,
+                            mismatch_since_ns=mismatch_since_ns,
+                            now_ns=now_virtual_ns,
+                        )
+                        if abort_idle:
+                            drain_error = (
+                                "idle HUD with stable count mismatch after "
+                                f"{DRAIN_IDLE_MISMATCH_VIRTUAL_NS / 1e9:.1f}s virtual: "
+                                f"nef={current['nef_count']}, jpg={current['jpg_count']}"
+                            )
+                            finish_ns = now_virtual_ns
+                            break
+                    else:
+                        mismatch_since_ns = None
+                time.sleep(DRAIN_POLL_S)
+            if qmp_error is None:
+                try:
+                    finish_ns = _virtual_now_ns(monitor)
+                except QMP_DISCONNECT_ERRORS as exc:
+                    qmp_error = f"finish virtual_now_ns: {type(exc).__name__}: {exc}"
+    except QMP_DISCONNECT_ERRORS + (RuntimeError,) as exc:
+        camera_error = f"{type(exc).__name__}: {exc}"
+    if finish_ns < release_ns:
+        finish_ns = release_ns
 
     # Offline export & audits after clean QEMU shutdown.
     manifest = export(card_copy, export_dir)
@@ -943,7 +1028,8 @@ def run_live_scenario(
     plugin_res = subprocess.run(plan["plugin_audit_cmd"], capture_output=True, text=True, check=False)
     timing_res = subprocess.run(plan["timing_audit_cmd"], capture_output=True, text=True, check=False)
 
-    log_text = (scenario_dir / "cam" / "qemu.log").read_text(errors="replace")
+    log_path = scenario_dir / "cam" / "qemu.log"
+    log_text = log_path.read_text(errors="replace") if log_path.is_file() else ""
     z63_power = log_text.count("Z63_POWER")
     z63_stop = log_text.count("Z63_STOP")
     unmodelled = log_text.count("UNMODELLED")
@@ -952,12 +1038,15 @@ def run_live_scenario(
         plugin_res.returncode == 0
         and timing_res.returncode == 0
         and final_hud_ok
+        and qmp_error is None
+        and camera_error is None
+        and drain_error is None
         and z63_power == 0
         and z63_stop == 0
         and unmodelled == 0
         and nack == 0
     )
-    return {
+    result: dict[str, Any] = {
         "mode": mode,
         "scenario": scenario,
         "dry_run": False,
@@ -985,6 +1074,15 @@ def run_live_scenario(
         "plugin_audit_json": safe_relpath(plugin_audit_json),
         "timing_audit_json": safe_relpath(timing_audit_json),
     }
+    if qmp_error is not None:
+        result["qmp_error"] = sanitize_text(qmp_error)
+    if camera_error is not None:
+        result["camera_error"] = sanitize_text(camera_error)
+    if drain_error is not None:
+        result["drain_error"] = sanitize_text(drain_error)
+    if qmp_error is not None or camera_error is not None or drain_error is not None:
+        result["qemu_log_tail"] = _read_log_tail(log_path)
+    return result
 
 
 def build_arg_parser() -> argparse.ArgumentParser:

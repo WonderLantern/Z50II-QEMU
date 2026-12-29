@@ -44,6 +44,7 @@ REQUIRED_FILES = [
     "tools/github_search.py",
     "tools/check_project.py",
     "dashboard/index.html",
+    "z502.ps1",
 ]
 VALID_STATUSES = {"todo", "in_progress", "blocked", "done"}
 

@@ -1,16 +1,18 @@
 diff --git a/hw/arm/nikon-z63-z9lab.h b/hw/arm/nikon-z63-z9lab.h
 --- a/hw/arm/nikon-z63-z9lab.h
 +++ b/hw/arm/nikon-z63-z9lab.h
-@@ -869,4 +869,5 @@
+@@ -869,4 +869,7 @@
  int z63_z9lab_video_main_dma_snapshot(Object *obj, uint64_t source,
                                        uint64_t span, uint64_t dst,
                                        uint64_t dst_span, uint8_t **snapshot);
 +bool z63_z9lab_movie_lut_enabled(Object *obj);
++bool z63_z9lab_movie_audio_samples(Object *obj, uint32_t rate,
++                                    uint64_t *samples);
  #endif /* HW_ARM_NIKON_Z63_Z9LAB_H */
 diff --git a/hw/arm/nikon-z63-z9lab.c b/hw/arm/nikon-z63-z9lab.c
 --- a/hw/arm/nikon-z63-z9lab.c
 +++ b/hw/arm/nikon-z63-z9lab.c
-@@ -25405,3 +25405,9 @@
+@@ -25405,3 +25405,34 @@
      }
      return rc;
  }
@@ -19,6 +21,31 @@ diff --git a/hw/arm/nikon-z63-z9lab.c b/hw/arm/nikon-z63-z9lab.c
 +bool z63_z9lab_movie_lut_enabled(Object *obj)
 +{
 +    return obj && NIKON_Z9_LAB(obj)->z502_movie_lut_model;
++}
++
++bool z63_z9lab_movie_audio_samples(Object *obj, uint32_t rate,
++                                    uint64_t *samples);
++/* For the host-codec diagnostic only, advance the recording clock by
++ * samples per completed picture. Host encoder latency is not media time. */
++bool z63_z9lab_movie_audio_samples(Object *obj, uint32_t rate,
++                                    uint64_t *samples)
++{
++    NikonZ9State *s = NIKON_Z9_LAB(obj);
++
++    if (!s->wave5_model || !s->wave5_host_codec_diagnostic || !s->wave5) {
++        return false;
++    }
++    for (unsigned n = 0; n < WL_W5_INSTANCES; n++) {
++        WlWave5Instance *i = &s->wave5->instance[n];
++
++        /* After EOS (recon_index -1), Serial5 must finish its armed
++         * buffers while firmware waits for the final audio data. */
++        if (i->ring && i->codec && i->recon_index != -1) {
++            *samples = muldiv64(i->pictures * i->fps_d, rate, i->fps_n);
++            return true;
++        }
++    }
++    return false;
 +}
 diff --git a/hw/arm/nikon-z63-hdmac.h b/hw/arm/nikon-z63-hdmac.h
 --- a/hw/arm/nikon-z63-hdmac.h
@@ -81,11 +108,13 @@ diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
  }
  
  static const MemoryRegionOps z63_win_ops = {
-@@ -5574,6 +5581,11 @@
+@@ -5574,6 +5581,13 @@
      }
      z63_hdmac_init(OBJECT(machine), sysmem, s->gic, &s->hdmac,
                     s->emio_e1_words, &s->noc);
 +    z502_audio_init(&s->z502_audio, &s->hdmac, s->emio_e2_words);
++    z502_audio_dsp_init(&s->z502_audio.dsp, OBJECT(machine), s->gic,
++                        &s->dsp1b80, &s->noc);
 +    s->emio[2].on_write = z502_audio_kick;
 +    s->emio[2].opaque = &s->z502_audio;
 +    s->hdmac.on_write = z502_audio_kick;
@@ -93,3 +122,29 @@ diff --git a/hw/arm/nikon-z63.c b/hw/arm/nikon-z63.c
      z63_imu_init(&s->imu);
      z63_i2c_init(OBJECT(machine), sysmem, s->gic, &s->i2c, &z63_bus_endpoint,
                   s);
+@@ -5612,3 +5626,4 @@
+     if (s->noc_windows) {
+         z63_noc_provision(&s->noc);
++        z502_audio_dsp_noc_provision(&s->noc);
+         if ((s->zf_sd_drive && *s->zf_sd_drive) ||
+diff --git a/hw/arm/nikon-z63-dspipc.h b/hw/arm/nikon-z63-dspipc.h
+--- a/hw/arm/nikon-z63-dspipc.h
++++ b/hw/arm/nikon-z63-dspipc.h
+@@ -149,4 +149,5 @@
+     /* Replies waiting for the DSP-to-ARM mailbox, oldest first. */
+     uint32_t reply[16][2];          /* command, slot */
+     unsigned reply_head, reply_count;
++    void (*process)(struct Z63DspIpc *d, const uint32_t *words);
+ } Z63DspIpc;
+@@ -330,6 +331,11 @@
+                              "(DECLARED)", d->name, k, dest,
+                              w[0], w[1], w[2], w[3]);
+             }
++            if (d->process) {
++                z63_dspipc_ack_update(d);
++                d->process(d, w);
++                break;
++            }
+             if (d->reply_count < ARRAY_SIZE(d->reply)) {
+                 unsigned t = (d->reply_head + d->reply_count) %
+                              ARRAY_SIZE(d->reply);

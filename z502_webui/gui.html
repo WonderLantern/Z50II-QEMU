@@ -22,7 +22,10 @@ h1 span { color: var(--accent); }
 h2 { margin: 0; font-size: 16px; font-weight: 650; }
 p { margin: 0; }
 output, .muted { color: var(--muted); }
+.header-right { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+.vm-actions button { min-height: 34px; padding: 4px 10px; font-size: 13px; }
 #connection[data-ready="true"] { color: #a3e6c1; }
+#vm-status { display: block; margin-top: 8px; overflow-wrap: anywhere; font-size: 13px; }
 .layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
 .panel { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .section-head { margin-bottom: 12px; }
@@ -80,11 +83,25 @@ td a.download:hover { border-color: var(--accent); }
 <main>
   <header>
     <h1><span>Nikon Z50II</span> · QEMU Console</h1>
-    <output id="connection">Connecting…</output>
+    <div class="header-right">
+      <div class="actions vm-actions" role="group" aria-label="Emulator controls">
+        <button type="button" id="vm-pause" disabled>Pause</button>
+        <button type="button" id="vm-resume" disabled>Resume</button>
+        <button type="button" id="vm-restart" disabled>Restart</button>
+      </div>
+      <output id="connection">Connecting…</output>
+    </div>
   </header>
+  <output id="vm-status" aria-live="polite" hidden></output>
   <div class="layout">
     <section class="panel">
-      <div class="section-head"><h2>LCD / EVF</h2><span>720 × 480 · Click to touch</span></div>
+      <div class="section-head">
+        <h2>LCD / EVF</h2>
+        <div class="actions">
+          <span>720 × 480 · Click to touch</span>
+          <a class="action" id="download-frame" href="/api/frame/download" download="z502-lcd.png" aria-disabled="true">Download PNG</a>
+        </div>
+      </div>
       <button id="screen" type="button" aria-label="Touch display" disabled>
         <span id="screen-placeholder">Waiting for a frame</span>
         <img id="frame" alt="Camera display" width="720" height="480" draggable="false" hidden>
@@ -198,10 +215,19 @@ const countD980 = find("#count-d980");
 const countHe = find("#count-he");
 const countHeAcks = find("#count-he-acks");
 const countJpeg = find("#count-jpeg");
+const vmPauseButton = find("#vm-pause");
+const vmResumeButton = find("#vm-resume");
+const vmRestartButton = find("#vm-restart");
+const vmStatus = find("#vm-status");
+const downloadFrameLink = find("#download-frame");
 let frameUrl;
 let pendingInput = Promise.resolve();
 let mediaAvailable = false;
 let mediaBusy = false;
+let vmBusy = false;
+let lastQemu = null;
+let canRestartProcess = false;
+let statusTimer = null;
 
 async function request(path, body) {
   const options = {cache: "no-store"};
@@ -301,10 +327,12 @@ async function frames() {
       find("#screen-placeholder").hidden = true;
       screen.disabled = false;
       screen.dataset.stale = "false";
+      downloadFrameLink.setAttribute("aria-disabled", "false");
       frameStatus.hidden = true;
     } catch (error) {
       screen.disabled = true;
       screen.dataset.stale = "true";
+      downloadFrameLink.setAttribute("aria-disabled", "true");
       frameStatus.textContent = error.message;
       frameStatus.hidden = false;
     }
@@ -316,9 +344,46 @@ function updateMediaActions() {
   listButton.disabled = auditButton.disabled = !mediaAvailable || mediaBusy;
   exportLink.setAttribute("aria-disabled", String(!mediaAvailable || mediaBusy));
 }
+function updateVmActions() {
+  const connected = Boolean(lastQemu);
+  const running = connected && lastQemu.running === true;
+  vmPauseButton.disabled = vmBusy || !connected || !running;
+  vmResumeButton.disabled = vmBusy || !connected || running;
+  vmRestartButton.disabled = vmBusy || (!connected && !canRestartProcess);
+}
+downloadFrameLink.addEventListener("click", event => {
+  if (downloadFrameLink.getAttribute("aria-disabled") === "true") event.preventDefault();
+});
 exportLink.addEventListener("click", event => {
   if (exportLink.getAttribute("aria-disabled") === "true") event.preventDefault();
 });
+
+async function runVmAction(action, label) {
+  vmBusy = true;
+  updateVmActions();
+  vmStatus.textContent = label;
+  vmStatus.hidden = false;
+  try {
+    const reply = await (await request("/api/vm/" + action, {})).json();
+    if (reply.warning) {
+      vmStatus.textContent = reply.warning;
+      vmStatus.hidden = false;
+    } else {
+      vmStatus.hidden = true;
+    }
+    if (reply.qemu !== undefined) lastQemu = reply.qemu;
+  } catch (error) {
+    vmStatus.textContent = error.message;
+    vmStatus.hidden = false;
+  } finally {
+    vmBusy = false;
+    updateVmActions();
+    pollStatus();
+  }
+}
+vmPauseButton.addEventListener("click", () => runVmAction("pause", "Pausing emulator…"));
+vmResumeButton.addEventListener("click", () => runVmAction("resume", "Resuming emulator…"));
+vmRestartButton.addEventListener("click", () => runVmAction("restart", "Restarting emulator…"));
 
 function showCaptureStats(stats) {
   if (!stats) return;
@@ -329,24 +394,34 @@ function showCaptureStats(stats) {
 }
 
 async function pollStatus() {
+  if (statusTimer !== null) {
+    clearTimeout(statusTimer);
+    statusTimer = null;
+  }
   const connection = find("#connection");
   try {
     const status = await (await request("/api/status")).json();
+    lastQemu = status.qemu || null;
+    canRestartProcess = Boolean(status.can_restart_process);
     connection.dataset.ready = String(Boolean(status.qemu));
-    connection.textContent = status.mode === "dry-run" ? "Dry run · Simulated camera"
+    connection.textContent = status.mode === "dry-run"
+      ? (status.qemu && !status.qemu.running ? "Dry run · Paused" : "Dry run · Simulated camera")
       : status.qemu ? "QEMU · " + status.qemu.status : "QEMU disconnected";
     connection.title = status.error || "";
     if (status.dial_mode !== undefined) syncModeDial(status.dial_mode);
     mediaAvailable = status.sd_available;
     showCaptureStats(status.capture_stats);
   } catch (error) {
+    lastQemu = null;
+    canRestartProcess = false;
     connection.dataset.ready = "false";
     connection.textContent = "WebUI disconnected";
     connection.title = error.message;
     mediaAvailable = false;
   }
   updateMediaActions();
-  setTimeout(pollStatus, 1500);
+  updateVmActions();
+  statusTimer = setTimeout(pollStatus, 1500);
 }
 
 function fileKind(file) {

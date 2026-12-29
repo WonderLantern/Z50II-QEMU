@@ -10,10 +10,14 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
-from stat import S_ISREG
+import signal
+import socket
+from stat import S_ISREG, S_ISSOCK
 import subprocess
 import sys
+import threading
 import time
 from typing import Any
 
@@ -227,7 +231,7 @@ def _default_run_dir(base_dir: Path, state_cfg: dict[str, Any]) -> Path:
     runs_raw = state_cfg.get("runs_dir", ".local/runs")
     runs_root = resolve_path(base_dir, runs_raw)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    return runs_root / f"launch-{stamp}"
+    return runs_root / f"launch-{stamp}-{secrets.token_hex(4)}"
 
 
 def _format_qmp_arg(qmp_socket: str) -> str:
@@ -259,7 +263,8 @@ def build_launch_plan(args: argparse.Namespace) -> dict[str, Any]:
     if not (1 <= args.webui_port <= 65535):
         raise ValueError(f"--webui-port must be between 1 and 65535, got {args.webui_port}")
 
-    # Resolve run directory
+    # Resolve run directory (auto-created sessions get a unique temp dir cleaned on exit)
+    auto_run_dir = args.run_dir is None
     run_dir = (
         args.run_dir.resolve()
         if args.run_dir is not None
@@ -480,6 +485,8 @@ def build_launch_plan(args: argparse.Namespace) -> dict[str, Any]:
             "webui": bool(args.webui),
             "webui_host": args.webui_host if args.webui else None,
             "webui_port": args.webui_port if args.webui else None,
+            "auto_run_dir": auto_run_dir,
+            "keep_session": bool(getattr(args, "keep_session", False)),
         },
         "safety_checks": safety,
     }
@@ -550,13 +557,196 @@ def prepare_run_artifacts(plan: dict[str, Any]) -> None:
 def _terminate_proc(proc: subprocess.Popen[Any] | None, name: str) -> None:
     if proc is None or proc.poll() is not None:
         return
-    proc.terminate()
+    try:
+        if os.name != "nt":
+            os.killpg(proc.pid, signal.SIGTERM)
+        else:
+            proc.terminate()
+    except (OSError, ProcessLookupError):
+        return
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
-        proc.kill()
+        try:
+            if os.name != "nt":
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except (OSError, ProcessLookupError):
+            pass
         proc.wait()
         print(f"Warning: {name} did not exit cleanly after SIGTERM; killed.", file=sys.stderr)
+
+
+def _unlink_socket(path_str: str | None, *, run_dir: Path, force: bool = False) -> None:
+    if not path_str or path_str.startswith("tcp:"):
+        return
+    raw = path_str[5:] if path_str.startswith("unix:") else path_str
+    raw = raw.split(",", 1)[0]
+    if not raw:
+        return
+    sock_path = Path(raw)
+    try:
+        in_run_dir = sock_path.resolve().is_relative_to(run_dir.resolve())
+    except OSError:
+        in_run_dir = False
+    if not (in_run_dir or force):
+        return
+    try:
+        mode = sock_path.lstat().st_mode
+    except OSError:
+        return
+    if S_ISSOCK(mode):
+        try:
+            sock_path.unlink()
+        except OSError:
+            pass
+
+
+def _wait_qmp_ready(endpoint: str, proc: subprocess.Popen[Any], timeout: float = 10.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return False
+        try:
+            if endpoint.startswith("tcp:"):
+                host, _, port = endpoint[4:].partition(":")
+                with socket.create_connection((host, int(port)), timeout=0.5):
+                    return True
+            raw = endpoint[5:] if endpoint.startswith("unix:") else endpoint
+            raw = raw.split(",", 1)[0]
+            if hasattr(socket, "AF_UNIX"):
+                with socket.socket(socket.AF_UNIX) as sock:
+                    sock.settimeout(0.5)
+                    sock.connect(raw)
+                    return True
+            return Path(raw).exists()
+        except OSError:
+            time.sleep(0.1)
+    return False
+
+
+class ManagedQemuSession:
+    """Own a QEMU process and its disposable session directory / temp card."""
+
+    def __init__(self, plan: dict[str, Any]) -> None:
+        self.plan = plan
+        self.run_dir = Path(plan["paths"]["run_dir"])
+        self.log_path = Path(plan["paths"]["qemu_log"])
+        self.lock = threading.Lock()
+        self.qemu_proc: subprocess.Popen[Any] | None = None
+        self.log_file: Any = None
+        self.restart_count = 0
+        self.restarting = False
+        self._cleaned = False
+        qmp_raw = str(plan.get("qmp_socket") or "")
+        self._preexisting_socket = (
+            bool(qmp_raw) and not qmp_raw.startswith("tcp:")
+            and Path(qmp_raw.removeprefix("unix:").split(",", 1)[0]).exists()
+        )
+
+    def _spawn(self, *, append_log: bool = False) -> subprocess.Popen[Any]:
+        _unlink_socket(
+            self.plan.get("qmp_socket"),
+            run_dir=self.run_dir,
+            force=not self._preexisting_socket,
+        )
+        mode = "ab" if append_log else "wb"
+        self.log_file = self.log_path.open(mode)
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": self.log_file,
+            "stderr": self.log_file,
+        }
+        if os.name != "nt":
+            popen_kwargs["start_new_session"] = True
+        self.qemu_proc = subprocess.Popen(self.plan["qemu_command"], **popen_kwargs)
+        return self.qemu_proc
+
+    def _close_log(self) -> None:
+        if self.log_file is not None:
+            try:
+                self.log_file.close()
+            except OSError:
+                pass
+            self.log_file = None
+
+    def start(self) -> subprocess.Popen[Any]:
+        with self.lock:
+            prepare_run_artifacts(self.plan)
+            plan_path = self.run_dir / "launch-plan.json"
+            plan_path.write_text(json.dumps(self.plan, indent=2) + "\n", encoding="utf-8")
+            proc = self._spawn(append_log=False)
+        if self.plan["options"].get("webui"):
+            _wait_qmp_ready(self.plan["qmp_socket"], proc, timeout=5.0)
+        return proc
+
+    def restart(self) -> dict[str, Any]:
+        with self.lock:
+            self.restarting = True
+            try:
+                _terminate_proc(self.qemu_proc, "QEMU")
+                self.qemu_proc = None
+                self._close_log()
+                # Refresh disposable NAND copy from seed without touching user SD image.
+                paths = self.plan["paths"]
+                if paths.get("nand_seed") and paths.get("nand_copy"):
+                    seed = Path(paths["nand_seed"])
+                    copy = Path(paths["nand_copy"])
+                    if seed.resolve() == copy.resolve():
+                        raise ValueError("Refusing to overwrite seed NAND")
+                    shutil.copyfile(seed, copy)
+                proc = self._spawn(append_log=True)
+                self.restart_count += 1
+            finally:
+                self.restarting = False
+        _wait_qmp_ready(self.plan["qmp_socket"], proc, timeout=10.0)
+        return {"restarts": self.restart_count}
+
+    def poll(self) -> int | None:
+        with self.lock:
+            if self.restarting or self.qemu_proc is None:
+                return None
+            return self.qemu_proc.poll()
+
+    def cleanup(self, *, failed: bool = False) -> None:
+        with self.lock:
+            if self._cleaned:
+                return
+            self._cleaned = True
+            proc = self.qemu_proc
+            self.qemu_proc = None
+            _terminate_proc(proc, "QEMU")
+            self._close_log()
+
+        paths = self.plan["paths"]
+        opts = self.plan["options"]
+        auto_run_dir = bool(opts.get("auto_run_dir"))
+        keep_session = bool(opts.get("keep_session"))
+
+        _unlink_socket(
+            self.plan.get("qmp_socket"),
+            run_dir=self.run_dir,
+            force=not self._preexisting_socket,
+        )
+
+        if keep_session:
+            return
+
+        # Always remove temporary sparse SD cards created for auto sessions.
+        if auto_run_dir and opts.get("sd_action") == "create_sparse" and paths.get("sd_image"):
+            Path(paths["sd_image"]).unlink(missing_ok=True)
+
+        if auto_run_dir:
+            if failed and self.log_path.is_file():
+                for key in ("nand_copy", "dx_bayer", "bios", "zplugin_patch_map"):
+                    if key == "bios" and not opts.get("zplugin"):
+                        continue
+                    target = paths.get(key)
+                    if target:
+                        Path(target).unlink(missing_ok=True)
+            else:
+                shutil.rmtree(self.run_dir, ignore_errors=True)
 
 
 def run_live(plan: dict[str, Any]) -> int:
@@ -568,46 +758,84 @@ def run_live(plan: dict[str, Any]) -> int:
             "(build with tools/build.py or pass --qemu)"
         )
 
-    prepare_run_artifacts(plan)
+    session = ManagedQemuSession(plan)
+    failed = False
+    webui_server = None
+    webui_thread: threading.Thread | None = None
 
-    run_dir = Path(plan["paths"]["run_dir"])
-    log_path = Path(plan["paths"]["qemu_log"])
-    plan_path = run_dir / "launch-plan.json"
-    plan_path.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+    def _handle_stop(_signum: int, _frame: Any) -> None:
+        raise KeyboardInterrupt
 
-    print(f"Run directory: {run_dir}", flush=True)
-    print(f"Safety check: {plan['safety_checks']['eg_check']}", flush=True)
-    print(f"QMP socket: {plan['qmp_socket']}", flush=True)
-    if plan["webui_url"]:
-        print(f"WebUI URL: {plan['webui_url']}", flush=True)
+    previous_handlers: dict[int, Any] = {}
+    for sig_name in ("SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            previous_handlers[sig] = signal.getsignal(sig)
+            signal.signal(sig, _handle_stop)
 
-    qemu_proc: subprocess.Popen[Any] | None = None
-    webui_proc: subprocess.Popen[Any] | None = None
-    with log_path.open("wb") as log_file:
-        try:
-            qemu_proc = subprocess.Popen(
-                plan["qemu_command"],
-                stdin=subprocess.DEVNULL,
-                stdout=log_file,
-                stderr=log_file,
+    try:
+        session.start()
+
+        print(f"Run directory: {plan['paths']['run_dir']}", flush=True)
+        print(f"Safety check: {plan['safety_checks']['eg_check']}", flush=True)
+        print(f"QMP socket: {plan['qmp_socket']}", flush=True)
+        if plan["webui_url"]:
+            print(f"WebUI URL: {plan['webui_url']}", flush=True)
+
+        if plan["options"].get("webui"):
+            if str(REPO_ROOT) not in sys.path:
+                sys.path.insert(0, str(REPO_ROOT))
+            from z502_webui.server import create_server
+
+            opts = plan["options"]
+            webui_server = create_server(
+                opts["webui_host"] or DEFAULT_WEBUI_HOST,
+                opts["webui_port"] or DEFAULT_WEBUI_PORT,
+                plan["qmp_socket"],
+                plan["paths"]["sd_image"],
+                on_restart=session.restart,
+                session_dir=Path(plan["paths"]["run_dir"]) / "webui-tmp",
             )
-            if plan["webui_command"] is not None:
-                # Give QEMU a brief moment to create its QMP socket
-                time.sleep(0.2)
-                webui_proc = subprocess.Popen(plan["webui_command"])
+            webui_thread = threading.Thread(
+                target=webui_server.serve_forever,
+                kwargs={"poll_interval": 0.2},
+                daemon=True,
+            )
+            webui_thread.start()
 
-            while True:
-                rc = qemu_proc.poll()
-                if rc is not None:
-                    return rc
-                if webui_proc is not None and webui_proc.poll() is not None:
-                    return webui_proc.returncode or 1
-                time.sleep(0.25)
-        except KeyboardInterrupt:
-            return 0
-        finally:
-            _terminate_proc(webui_proc, "WebUI")
-            _terminate_proc(qemu_proc, "QEMU")
+        while True:
+            rc = session.poll()
+            if rc is not None:
+                failed = rc != 0
+                return rc
+            if webui_thread is not None and not webui_thread.is_alive():
+                failed = True
+                return 1
+            time.sleep(0.25)
+    except KeyboardInterrupt:
+        return 0
+    except BaseException:
+        failed = True
+        raise
+    finally:
+        if webui_server is not None:
+            try:
+                webui_server.camera.release_inputs()
+            except Exception:
+                pass
+            try:
+                webui_server.shutdown()
+            except Exception:
+                pass
+            if webui_thread is not None:
+                webui_thread.join(timeout=5)
+            try:
+                webui_server.server_close()
+            except Exception:
+                pass
+        session.cleanup(failed=failed)
+        for sig, previous in previous_handlers.items():
+            signal.signal(sig, previous)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -636,7 +864,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--run-dir",
         type=Path,
         default=None,
-        help="Per-run output directory (default: .local/runs/launch-<timestamp>/)",
+        help="Per-run output directory (default: unique temp dir under .local/runs/launch-<timestamp>-<id>/)",
+    )
+    parser.add_argument(
+        "--keep-session",
+        action="store_true",
+        help="Retain the auto-created temporary session directory and sparse SD card on exit",
     )
     parser.add_argument(
         "--nand-seed",

@@ -364,5 +364,133 @@ class TestLaunchZ502(unittest.TestCase):
         self.assertIn("patched", plan["safety_checks"]["eg_check"])
 
 
+    def _build_plan(self, *extra_args: str, use_default_run_dir: bool = False) -> dict:
+        argv = [
+            "--config",
+            str(self.config_path),
+            "--identity",
+            str(self.identity_path),
+        ]
+        if not use_default_run_dir:
+            argv.extend(["--run-dir", str(self.run_dir)])
+        argv.extend([*extra_args, "--dry-run"])
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with mock.patch("sys.stdout", stdout), mock.patch("sys.stderr", stderr):
+            rc = launch_z502.main(argv)
+        self.assertEqual(rc, 0, stderr.getvalue())
+        return json.loads(stdout.getvalue())
+
+    def _dummy_sleep_plan(self, *extra_args: str, use_default_run_dir: bool = True) -> dict:
+        plan = self._build_plan(
+            "--no-sd",
+            "--qemu",
+            sys.executable,
+            *extra_args,
+            use_default_run_dir=use_default_run_dir,
+        )
+        plan["qemu_command"] = [sys.executable, "-c", "import time; time.sleep(60)"]
+        return plan
+
+    def test_default_run_dir_is_unique_per_launch(self) -> None:
+        plan_a = self._build_plan("--no-sd", use_default_run_dir=True)
+        plan_b = self._build_plan("--no-sd", use_default_run_dir=True)
+        self.assertTrue(plan_a["options"]["auto_run_dir"])
+        self.assertTrue(plan_b["options"]["auto_run_dir"])
+        self.assertFalse(plan_a["options"]["keep_session"])
+        self.assertNotEqual(plan_a["paths"]["run_dir"], plan_b["paths"]["run_dir"])
+
+    def test_managed_session_cleanup_removes_temp_card_and_dir_on_exit(self) -> None:
+        plan = self._build_plan("--sd-size-gb", "1", "--qemu", sys.executable, use_default_run_dir=True)
+        plan["qemu_command"] = [sys.executable, "-c", "import time; time.sleep(60)"]
+        run_dir = Path(plan["paths"]["run_dir"])
+        sd_card = Path(plan["paths"]["sd_image"])
+        nand_copy = Path(plan["paths"]["nand_copy"])
+        session = launch_z502.ManagedQemuSession(plan)
+        proc = session.start()
+        try:
+            self.assertIsNone(proc.poll())
+            self.assertTrue(run_dir.is_dir())
+            self.assertTrue(sd_card.is_file())
+            self.assertTrue(nand_copy.is_file())
+        finally:
+            session.cleanup(failed=False)
+        self.assertIsNotNone(proc.poll())
+        self.assertFalse(sd_card.exists())
+        self.assertFalse(run_dir.exists())
+        self.assertEqual(self.nand_seed_path.read_bytes(), b"SEED-NAND-DATA" * 16)
+
+    def test_managed_session_cleanup_on_failure_removes_temp_card_preserves_log(self) -> None:
+        plan = self._build_plan("--sd-size-gb", "1", "--qemu", sys.executable, use_default_run_dir=True)
+        plan["qemu_command"] = [sys.executable, "-c", "import time; time.sleep(60)"]
+        run_dir = Path(plan["paths"]["run_dir"])
+        sd_card = Path(plan["paths"]["sd_image"])
+        nand_copy = Path(plan["paths"]["nand_copy"])
+        log_path = Path(plan["paths"]["qemu_log"])
+        session = launch_z502.ManagedQemuSession(plan)
+        proc = session.start()
+        session.cleanup(failed=True)
+        self.assertIsNotNone(proc.poll())
+        self.assertFalse(sd_card.exists())
+        self.assertFalse(nand_copy.exists())
+        self.assertTrue(run_dir.is_dir())
+        self.assertTrue(log_path.is_file())
+
+    def test_managed_session_cleanup_preserves_existing_user_sd_image(self) -> None:
+        user_sd = self.root / "user_card.img"
+        user_sd.write_bytes(b"USER-DATA" * 16)
+        plan = self._build_plan("--sd-image", str(user_sd), "--qemu", sys.executable, use_default_run_dir=True)
+        plan["qemu_command"] = [sys.executable, "-c", "import time; time.sleep(60)"]
+        run_dir = Path(plan["paths"]["run_dir"])
+        session = launch_z502.ManagedQemuSession(plan)
+        proc = session.start()
+        session.cleanup(failed=False)
+        self.assertIsNotNone(proc.poll())
+        self.assertFalse(run_dir.exists())
+        self.assertTrue(user_sd.is_file())
+        self.assertEqual(user_sd.read_bytes(), b"USER-DATA" * 16)
+
+    def test_managed_session_keep_session_retains_temp_artifacts(self) -> None:
+        plan = self._build_plan("--sd-size-gb", "1", "--keep-session", "--qemu", sys.executable, use_default_run_dir=True)
+        plan["qemu_command"] = [sys.executable, "-c", "import time; time.sleep(60)"]
+        run_dir = Path(plan["paths"]["run_dir"])
+        sd_card = Path(plan["paths"]["sd_image"])
+        session = launch_z502.ManagedQemuSession(plan)
+        proc = session.start()
+        session.cleanup(failed=False)
+        self.assertIsNotNone(proc.poll())
+        self.assertTrue(run_dir.is_dir())
+        self.assertTrue(sd_card.is_file())
+
+    def test_managed_session_restart_terminates_old_and_spawns_new(self) -> None:
+        plan = self._dummy_sleep_plan()
+        session = launch_z502.ManagedQemuSession(plan)
+        proc1 = session.start()
+        try:
+            self.assertIsNone(proc1.poll())
+            with mock.patch.object(launch_z502, "_wait_qmp_ready", return_value=True):
+                result = session.restart()
+            proc2 = session.qemu_proc
+            self.assertEqual(result, {"restarts": 1})
+            self.assertIsNotNone(proc1.poll())
+            self.assertIsNotNone(proc2)
+            self.assertNotEqual(proc1.pid, proc2.pid)
+            self.assertIsNone(proc2.poll())
+        finally:
+            session.cleanup(failed=False)
+        self.assertIsNotNone(proc2.poll())
+
+    def test_run_live_cleans_up_on_keyboard_interrupt(self) -> None:
+        plan = self._build_plan("--sd-size-gb", "1", "--qemu", sys.executable, use_default_run_dir=True)
+        plan["qemu_command"] = [sys.executable, "-c", "import time; time.sleep(60)"]
+        run_dir = Path(plan["paths"]["run_dir"])
+        sd_card = Path(plan["paths"]["sd_image"])
+        with mock.patch.object(launch_z502.time, "sleep", side_effect=KeyboardInterrupt):
+            rc = launch_z502.run_live(plan)
+        self.assertEqual(rc, 0)
+        self.assertFalse(sd_card.exists())
+        self.assertFalse(run_dir.exists())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

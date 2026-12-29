@@ -16,8 +16,8 @@ Built on modular EXPEED 7 reference foundations (`zf-qemu` / `z63-qemu` / `z8-qe
 | **M3 · DX Live View & SD Card** | ✅ 100% | Synthetic DX `5600×3728` 14-bit RGGB live view, synthetic Z-mount lens, single-slot SDHCI, and in-camera formatting of a 4 GiB FAT32 virtual SD card |
 | **M4 · Still Capture (JPG + HE NEF)** | ✅ 100% | 3 consecutive stock MPF JPEGs (`5568×3712`) + 14-bit TicoRAW HE NEFs (`5600×3728`) written to SD, external independent pixel decode, and post-shot Live View recovery ([M4 evidence](docs/evidence/M4-final-3jpg-3he-nef.md)) |
 | **M5 · C1.03 Plugin Testbed** | ✅ 100% | Stock C15 (23 JPEGs) & C30 (45 JPEGs) pre-release capture closure ([M5-2c](docs/evidence/M5-2c-hsfc-pipeline-pass.md), [M5-2d](docs/evidence/M5-2d-stock-c30-continuous-pass.md)); external C1.03 V1.1 combo plugin verified end-to-end with C15 `15+3` producing **18 NEF / 0 JPG**, zero-leak `cancel`/`early-full`/`wrap`, independent 14-bit HE pixel decode ([M5-3e](docs/evidence/M5-3e-v11-e2e-acceptance.md)), and v18 still LCD/EVF battery HUD ([M5-3c](docs/evidence/M5-3c-v18-four-mode-hud.md)) |
-| **M6 · WebUI & Extensions** *(Optional)* | 🔄 66.7% | Interactive localhost WebUI (3 FPS live stream, body keys/touch/eye sensor/9-position mode dial, capture counter bar, DCIM JPG/NEF export) and automated smoke suite |
-| **M7 · 4K 10-bit H.265 Movie** *(New)* | ✅ Stock Closed | Photo/video lever (`PF4×PF7`) + Wave5 `INTID 120` verified; native stock `3840×2160` `30000/1001` 10-bit HEVC `DSC_7826.MOV` (`102 frames`, full `ffmpeg` decode pass, 0 faults) + Open Gate offline replay ([M7 evidence](docs/evidence/M7-movie-h265.md)) |
+| **M6 · WebUI & Extensions** *(Optional)* | ✅ Polished | Interactive localhost WebUI (3 FPS live stream, Pause/Resume/Restart/PNG download, isolated session cleanup, body keys/touch/eye sensor/9-position mode dial, DCIM export) + Windows one-liner [`z502.ps1`](z502.ps1) |
+| **M7 · 4K 10-bit H.265 Movie** *(New)* | ✅ Dual-Track Closed | Photo/video lever (`PF4×PF7`) + Wave5 `INTID 120` verified; native stock dual-track `3840×2160` `30000/1001` 10-bit HEVC + `soun` 48 kHz 2ch `DSC_*.MOV` (**216 frames / 7.207 s**, full decode pass, 0 faults) + Open Gate `engine1542` diagnosis ([M7 evidence](docs/evidence/M7-movie-h265.md), [Open Gate diag](docs/evidence/M7-opengate-diag.md)) |
 
 See [CHANGELOG.md](CHANGELOG.md), [project/roadmap.json](project/roadmap.json), [docs/ROADMAP.en.md](docs/ROADMAP.en.md), and the offline dashboard [dashboard/index.html](dashboard/index.html) for full tracking.
 
@@ -77,9 +77,15 @@ wsl.exe --exec python3 -B tests/m7_movie_live.py --contact --stock-menu
 wsl.exe --exec python3 tools/m7_evidence.py
 ```
 
-### 5. Interactive Camera WebUI
+### 5. Interactive Camera WebUI & Windows One-Liner (`z502.ps1`)
 
 ```powershell
+# Recommended Windows one-liner (auto-configures WSL /tmp QMP socket & colorbars)
+.\z502.ps1 webui
+.\z502.ps1 verify
+.\z502.ps1 movie
+
+# Or invoke the Python launcher directly
 python tools/webui.py --help
 ```
 

@@ -4,6 +4,7 @@
 
 import argparse
 from pathlib import Path
+import signal
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -37,16 +38,30 @@ def main(argv=None):
     except (OSError, ValueError, OverflowError) as exc:
         parser.exit(1, f"{parser.prog}: {exc}\n")
 
-    with server:
-        host, port = server.server_address
-        mode = " (dry run)" if args.dry_run else ""
-        print(f"Nikon Z50II WebUI{mode} at http://{host}:{port}/", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            server.camera.release_inputs()
+    def _handle_stop(_signum, _frame):
+        raise KeyboardInterrupt
+
+    previous_handlers = {}
+    for sig_name in ("SIGTERM", "SIGBREAK"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            previous_handlers[sig] = signal.getsignal(sig)
+            signal.signal(sig, _handle_stop)
+
+    try:
+        with server:
+            host, port = server.server_address
+            mode = " (dry run)" if args.dry_run else ""
+            print(f"Nikon Z50II WebUI{mode} at http://{host}:{port}/", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.camera.release_inputs()
+    finally:
+        for sig, previous in previous_handlers.items():
+            signal.signal(sig, previous)
     return 0
 
 

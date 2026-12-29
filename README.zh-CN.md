@@ -16,8 +16,8 @@
 | **M3 取景与 SD 卡** | ✅ 100% | DX `5600×3728` 14-bit RGGB 合成取景、合成 Z 卡口镜头、单槽 SDHCI 与原厂菜单格式化 4 GiB FAT32 SD 卡 |
 | **M4 JPG 与 HE 拍图** | ✅ 100% | 连续 3 对原厂 MPF JPEG（`5568×3712`）+ 14-bit TicoRAW HE NEF（`5600×3728`）落盘，外部独立像素解码与拍后 Live View 恢复全通（[M4 证据](docs/evidence/M4-final-3jpg-3he-nef.md)） |
 | **M5 插件回归床** | ✅ 100% | 原厂 C15（23 张 JPEG）& C30（45 张 JPEG）预拍闭环（[M5-2c](docs/evidence/M5-2c-hsfc-pipeline-pass.md)、[M5-2d](docs/evidence/M5-2d-stock-c30-continuous-pass.md)）；外挂 C1.03 V1.1 合体插件实测 C15 `15+3` 精确落盘 **18 NEF / 0 JPG**、`cancel/early-full/wrap` 零泄漏与 14-bit 独立解码（[M5-3e](docs/evidence/M5-3e-v11-e2e-acceptance.md)）；v18 拍照 LCD/EVF 电量 HUD 实测通过（[M5-3c](docs/evidence/M5-3c-v18-four-mode-hud.md)） |
-| **M6 WebUI 与扩展** *(可选)* | 🔄 66.7% | 交互式 localhost WebUI（3 FPS 推流、机身按键/触控/眼感应/9 档模式盘、拍照计数条、DCIM JPG/NEF 导出）与自动化冒烟套件已合入 |
-| **M7 4K 10-bit H.265 录像** *(新增)* | ✅ 原厂闭环 | 实证拍照/视频拨杆（`PF4×PF7`）与 Wave5 `INTID 120`；打通原厂 `3840×2160` `30000/1001` 10-bit HEVC `DSC_7826.MOV`（`102` 帧完整可解、0 故障）与离线 Open Gate 回放验算（[M7 证据](docs/evidence/M7-movie-h265.md)） |
+| **M6 WebUI 与扩展** *(可选)* | ✅ 体验完善 | 交互式 localhost WebUI（3 FPS 推流、暂停/恢复/重启/下载 LCD PNG、独立会话清理、机身按键/触控/眼感应/9 档模式盘、DCIM 导出）与 Windows 一键脚本 [`z502.ps1`](z502.ps1) |
+| **M7 4K 10-bit H.265 录像** *(新增)* | ✅ 双轨闭环 | 实证拍照/视频拨杆（`PF4×PF7`）与 Wave5 `INTID 120`；打通原厂 `3840×2160` `30000/1001` 10-bit HEVC + `soun` 48 kHz 双声道音视频双轨 `DSC_*.MOV`（**216 帧 / 7.207 秒**全轨可解、0 故障）与 Open Gate `engine1542` 精确诊断（[M7 证据](docs/evidence/M7-movie-h265.md)、[Open Gate 诊断](docs/evidence/M7-opengate-diag.md)） |
 
 详细进度与更新记录见 [CHANGELOG.md](CHANGELOG.md)、[project/roadmap.json](project/roadmap.json)、[docs/ROADMAP.md](docs/ROADMAP.md) 与离线看板 [dashboard/index.html](dashboard/index.html)。
 
@@ -77,9 +77,15 @@ wsl.exe --exec python3 -B tests/m7_movie_live.py --contact --stock-menu
 wsl.exe --exec python3 tools/m7_evidence.py
 ```
 
-### 5. 启动交互式 WebUI 相机面板
+### 5. 启动交互式 WebUI 与 Windows 一键脚本（`z502.ps1`）
 
 ```powershell
+# 推荐：Windows 一键脚本（自动配置 WSL /tmp QMP socket 与 colorbars）
+.\z502.ps1 webui
+.\z502.ps1 verify
+.\z502.ps1 movie
+
+# 或直接调用 Python 启动器
 python tools/webui.py --help
 ```
 

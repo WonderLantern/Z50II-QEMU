@@ -55,20 +55,35 @@ def summary(folder):
             movie = (folder / path).resolve()
             if not movie.is_relative_to(folder.resolve()) or movie.suffix.upper() != ".MOV":
                 raise ValueError("invalid export path")
-            info = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
-                                            "-show_streams", "-of", "json", movie])
-            streams = json.loads(info)["streams"]
-            if not streams:
+            info = subprocess.check_output(["ffprobe", "-v", "error", "-show_streams",
+                                             "-show_format", "-of", "json", movie])
+            media = json.loads(info)
+            streams = media["streams"]
+            video = next((s for s in streams if s["codec_type"] == "video"), None)
+            if video is None:
                 continue
-            video = streams[0]
             expected = 2160 if folder.name in ("stock","v11-0000") else 2560
             if (video["width"] != 3840 or video["height"] != expected or
                     video["profile"] != "Main 10" or video["codec_name"] != "hevc" or
                     video["pix_fmt"] != "yuv420p10le" or
                     video["r_frame_rate"] != "30000/1001" or int(video.get("nb_frames", 0)) < 30):
                 continue
+            stream_map = "0:v:0"
+            if folder.name == "stock":
+                audio = next((s for s in streams if s["codec_type"] == "audio"), None)
+                if (int(media["format"]["nb_streams"]) != 2 or len(streams) != 2 or
+                        video.get("codec_tag_string") != "hvc1" or
+                        video.get("avg_frame_rate") != "30000/1001" or
+                        int(video.get("nb_frames", 0)) < 150 or
+                        float(video.get("duration", 0)) < 5 or
+                        audio is None or audio.get("sample_rate") != "48000" or
+                        audio.get("channels") != 2 or float(audio.get("duration", 0)) <= 0):
+                    continue
+                stream_map = "0"
+                report["audio_stream"] = audio
             subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", movie,
-                            "-map", "0:v:0", "-f", "null", "-"], check=True)
+                            "-map", stream_map, "-f", "null", "-"], check=True)
+            report["nb_streams"] = int(media["format"]["nb_streams"])
             report["video_stream"] = video
             report["recording_verified"] = True
             break

@@ -4,6 +4,25 @@ All notable changes to **Nikon Z50II C1.03 QEMU (`z502-c103-qemu`)** are documen
 
 ---
 
+## [2026-12-29] — M7-Phase2 Dual-Track Audio+Video `.MOV`, Open Gate `engine1542` Root-Cause & M6 Usability Polish
+
+### Highlights / 核心亮点
+- **Native Dual-Track 4K 29.97p 10-bit H.265 `.MOV` (`hvc1` + `soun`) & C15 Stability**
+  - Completed gated `soun` audio track closure (`pcm_s24le`, 48 kHz, 2ch) via `nikon-z502-audio.h` & `z502-audio-hdmac.patch` (zero `guest_writes`, gated under `z502-movie-lut-model`), verified on continuous stock 4K 29.97p 10-bit H.265 recording (**216 frames / 7.207 s**, full dual-track `ffmpeg -xerror` decode pass).
+  - Fixed intermittent QMP `BrokenPipeError` in `tests/m5_v11_precapture_live.py`, achieving **6/6 consecutive PASS** on C15 (`18 NEF / 0 JPG` stable).
+- **Open Gate (`3840×2560`) `video_main` Root-Cause Diagnosis**
+  - Published [docs/evidence/M7-opengate-diag.md](docs/evidence/M7-opengate-diag.md) pinning the exact `engine1542` upstream height registers (`0x15423330`, `0x1542331c`, `0x1542301c`–`0x1542321c`, `0x15421150`) and C1.03 firmware write chains (`0x40c276c8` / `0x40c25364` / `0x40c27894`), and generalized `tests/m7_movie_live.py` `--stock-menu` for `v11-*` / `v12-*` profile comparisons.
+- **M6 Experience & Lifecycle Polish**
+  - Added Windows one-liner WSL wrapper [`z502.ps1`](z502.ps1) (with unit tests `tests/test_z502_ps1.py`), automatically supplying `--lens --battery-standin --dx-pattern colorbars --qmp-socket /tmp/z502.sock`.
+  - Added WebUI **Pause / Resume / Restart / Download PNG**, isolated per-session temp directories, and reliable QEMU cleanup on exit (`test_webui.py` 31 OK, `test_launch_z502.py` 19 OK, `check_project.py` 470 tests OK).
+
+### 中文摘要
+- **原厂 4K 29.97p 10-bit H.265 双轨录停（`hvc1 + soun`）与 C15 稳定性**：在 `z502-movie-lut-model` 门控与零 `guest_writes` 原则下补齐原生 `soun/lpcm`（`pcm_s24le` 48 kHz 2ch）音轨，实测连续录停 **216 帧 / 7.207 秒**双轨全帧解码通过；修复 C15 偶发 QMP `BrokenPipeError`，实现 6/6 连续稳定通过（`18 NEF / 0 JPG`）。
+- **Open Gate `3840×2560` 精确寄存器归因**：沉淀 [M7-opengate-diag.md](docs/evidence/M7-opengate-diag.md)，锁定上游 `engine1542` 高度寄存器（`0x15423330` / `0x1542331c` / `0x1542301c`–`0x1542321c` / `0x15421150`）写入链，并通用化 `m7_movie_live.py` 菜单扫描以支持 `v11-*` / `v12-*` 对照。
+- **M6 易用性与生命周期收尾**：新增根目录 Windows 一键脚本 [`z502.ps1`](z502.ps1)（含单测），补齐 WebUI 暂停/恢复/重启/下载 LCD PNG、独立临时会话目录与退出可靠进程回收（`check_project.py` 470 项全绿）。
+
+---
+
 ## [2026-12-29] — M7 Native 4K 29.97p 10-bit H.265 Movie Recording & Open Gate Diagnostics
 
 ### Highlights / 核心亮点
