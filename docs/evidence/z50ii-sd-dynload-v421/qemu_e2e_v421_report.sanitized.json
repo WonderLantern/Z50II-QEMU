@@ -1,0 +1,885 @@
+{
+  "package": "CleanRoom-v4.2.0-FXCore.zplugin",
+  "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+  "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+  "combo_patch_sha256": "1ac96a53442b28f20b7b3ada710afb6e8de50f791f929352d3403c176a79e3db",
+  "combo_patch_payload_crc32": "0x3E929537",
+  "wake_patch_sha256": "1ae29e2b22735ac58c87567567f7dc5c0dbbfaf756e46f16ebb88cf4f5f64009",
+  "wake_patch_payload_crc32": "0x6A6217BA",
+  "cases": {
+    "baseline": {
+      "case": "baseline",
+      "package_name": "CleanRoom-v4.2.0-FXCore.zplugin",
+      "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+      "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+      "boot_ok": true,
+      "boot_sec": 6.7,
+      "loader_ram": {
+        "magic": "0x46584333",
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "loaded": 0,
+        "last_status": 2,
+        "mount_gen0": 1,
+        "mount_gen1": 0,
+        "mounted_mask": 1,
+        "tick_count": 963,
+        "patch_crc32": "0x00000000",
+        "patch_size": 0,
+        "probe_done": 1,
+        "api_struct_size": 192
+      },
+      "temp_cleanup": {
+        "run_dir": "<tmp>/z502-v421-run",
+        "card_img_path": "<tmp>/z502-v421-run/card.img",
+        "nand_img_path": "<tmp>/z502-v421-run/nand.img",
+        "verified_at_utc": "2026-12-31T05:50:48.708357+00:00",
+        "run_dir_exists": false,
+        "card_img_exists": false,
+        "nand_img_exists": false,
+        "cleaned_ok": true
+      },
+      "counts": {
+        "unmodelled": 0,
+        "z63_stop": 0,
+        "nack": 0,
+        "guest_writes": 0,
+        "raw_faults": {
+          "NACK bank 0": 0,
+          "NACK bank 3": 0,
+          "UNMODELLED": 0,
+          "Z63_STOP": 0
+        },
+        "idle_strobes": 92
+      },
+      "disk_audit": {
+        "bios_pre": {
+          "path": "<tmp>/z502-v421-run/eg.bi",
+          "size_bytes": 80017781,
+          "sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+          "sha256sum_verified": true,
+          "measured_at_utc": "2026-12-31T05:50:40.728051+00:00"
+        },
+        "sd_wl_pre": {
+          "present": false,
+          "sd_path": "::/Z502/WL.PAT",
+          "size_bytes": 0,
+          "sha256": null,
+          "measured_at_utc": "2026-12-31T05:50:40.736201+00:00"
+        },
+        "bios_post": {
+          "path": "<tmp>/z502-v421-run/eg.bi",
+          "size_bytes": 80017781,
+          "sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+          "sha256sum_verified": true,
+          "measured_at_utc": "2026-12-31T05:50:48.681764+00:00"
+        },
+        "sd_wl_post": {
+          "present": false,
+          "sd_path": "::/Z502/WL.PAT",
+          "size_bytes": 0,
+          "sha256": null,
+          "measured_at_utc": "2026-12-31T05:50:48.689476+00:00"
+        }
+      },
+      "loaded_eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+      "pass": true,
+      "exports_manifest": {
+        "case": "qemu-baseline",
+        "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+        "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+        "count": 1,
+        "files": [
+          {
+            "file": "exports/baseline.lcd.ppm",
+            "bytes": 1036815,
+            "sha256": "76bd3a976e076173472b03c89de4694afd88e7f01e28217ad973a57bb03a9ba4"
+          }
+        ]
+      }
+    },
+    "combo_default": {
+      "case": "combo_default",
+      "package_name": "CleanRoom-v4.2.0-FXCore.zplugin",
+      "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+      "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+      "boot_ok": true,
+      "wake_guard_pre_boot": {
+        "va_start": "0x0A16586000",
+        "va_end": "0x0A16589000",
+        "bytes_read": 12288,
+        "words_read": 3072,
+        "chunks": 12,
+        "chunk_words": 256,
+        "nonzero_words": 0,
+        "all_zero": true,
+        "sha256": "f3cc103136423a57975750907ebc1d367e2985ac6338976d4d5a439f50323f4a",
+        "sampled_start_utc": "2026-12-31T05:50:51.058426+00:00",
+        "sampled_end_utc": "2026-12-31T05:50:51.080735+00:00"
+      },
+      "boot_sec": 5.04,
+      "loader_ram": {
+        "magic": "0x46584333",
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "loaded": 1,
+        "last_status": 10,
+        "mount_gen0": 1,
+        "mount_gen1": 0,
+        "mounted_mask": 1,
+        "tick_count": 580,
+        "patch_crc32": "0x3E929537",
+        "patch_size": 21256,
+        "probe_done": 1,
+        "api_struct_size": 192
+      },
+      "combo_state_t0": {
+        "magic": "0x44435846",
+        "version": 2,
+        "policy": 0,
+        "fault_inject": 0,
+        "overall_status": 1,
+        "active_mask": 3,
+        "isolated_mask": 0,
+        "module_count": 2,
+        "last_rc": 0,
+        "init_seq_count": 2,
+        "deinit_seq_count": 0,
+        "tick_dispatch_cnt": 581,
+        "mod_state": [
+          1,
+          1
+        ],
+        "mod_rc": [
+          0,
+          0
+        ],
+        "mod_init_order": [
+          1,
+          2
+        ],
+        "mod_deinit_order": [
+          0,
+          0
+        ],
+        "lut_magic_observed": "0x4C464331",
+        "sd_magic_observed": "0x33444453",
+        "sd_state_flags_observed": 0
+      },
+      "lut_state_t0": {
+        "magic": "0x4C464331",
+        "version": 2,
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "fc_mode": 0,
+        "active_slot": 0,
+        "apply_mask": 3,
+        "slot_valid_mask": "0x0000",
+        "frame_seq": 0,
+        "fc_graded_frames": 0,
+        "lut_graded_frames": 0,
+        "dedup_hits": 0,
+        "last_err": 0,
+        "vsync_pri_calls": 48,
+        "vsync_sec_calls": 0,
+        "lv_task_calls": 50,
+        "mipu_lv_calls": 0,
+        "mipu_still_calls": 0,
+        "tick_calls": 581,
+        "cfg_loaded": 0,
+        "sd_loaded_slots": 0,
+        "last_lv_w": 0,
+        "last_lv_h": 0,
+        "last_lv_fmt": 0,
+        "hooks_registered": "0x3F"
+      },
+      "sd_state_t0": {
+        "magic": "0x33444453",
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "state_flags": 0,
+        "close_err_count": 0,
+        "ipu_busy_va": "0x0000000000000000",
+        "arena_last_rc": 1,
+        "arena_close_err": 0,
+        "models": [
+          {
+            "model_id": 740,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          },
+          {
+            "model_id": 744,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          },
+          {
+            "model_id": 754,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          }
+        ]
+      },
+      "wake_guard_t0": {
+        "va_start": "0x0A16586000",
+        "va_end": "0x0A16589000",
+        "bytes_read": 12288,
+        "words_read": 3072,
+        "chunks": 12,
+        "chunk_words": 256,
+        "nonzero_words": 0,
+        "all_zero": true,
+        "sha256": "f3cc103136423a57975750907ebc1d367e2985ac6338976d4d5a439f50323f4a",
+        "sampled_start_utc": "2026-12-31T05:50:56.383749+00:00",
+        "sampled_end_utc": "2026-12-31T05:50:56.421518+00:00"
+      },
+      "combo_state_t1": {
+        "magic": "0x44435846",
+        "version": 2,
+        "policy": 0,
+        "fault_inject": 0,
+        "overall_status": 1,
+        "active_mask": 3,
+        "isolated_mask": 0,
+        "module_count": 2,
+        "last_rc": 0,
+        "init_seq_count": 2,
+        "deinit_seq_count": 0,
+        "tick_dispatch_cnt": 1167,
+        "mod_state": [
+          1,
+          1
+        ],
+        "mod_rc": [
+          0,
+          0
+        ],
+        "mod_init_order": [
+          1,
+          2
+        ],
+        "mod_deinit_order": [
+          0,
+          0
+        ],
+        "lut_magic_observed": "0x4C464331",
+        "sd_magic_observed": "0x33444453",
+        "sd_state_flags_observed": 0
+      },
+      "lut_state_t1": {
+        "magic": "0x4C464331",
+        "version": 2,
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "fc_mode": 0,
+        "active_slot": 0,
+        "apply_mask": 3,
+        "slot_valid_mask": "0x0000",
+        "frame_seq": 0,
+        "fc_graded_frames": 0,
+        "lut_graded_frames": 0,
+        "dedup_hits": 0,
+        "last_err": 0,
+        "vsync_pri_calls": 105,
+        "vsync_sec_calls": 0,
+        "lv_task_calls": 107,
+        "mipu_lv_calls": 0,
+        "mipu_still_calls": 0,
+        "tick_calls": 1171,
+        "cfg_loaded": 0,
+        "sd_loaded_slots": 0,
+        "last_lv_w": 0,
+        "last_lv_h": 0,
+        "last_lv_fmt": 0,
+        "hooks_registered": "0x3F"
+      },
+      "sd_state_t1": {
+        "magic": "0x33444453",
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "state_flags": 0,
+        "close_err_count": 0,
+        "ipu_busy_va": "0x0000000000000000",
+        "arena_last_rc": 1,
+        "arena_close_err": 0,
+        "models": [
+          {
+            "model_id": 740,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          },
+          {
+            "model_id": 744,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          },
+          {
+            "model_id": 754,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          }
+        ]
+      },
+      "wake_guard_t1": {
+        "va_start": "0x0A16586000",
+        "va_end": "0x0A16589000",
+        "bytes_read": 12288,
+        "words_read": 3072,
+        "chunks": 12,
+        "chunk_words": 256,
+        "nonzero_words": 0,
+        "all_zero": true,
+        "sha256": "f3cc103136423a57975750907ebc1d367e2985ac6338976d4d5a439f50323f4a",
+        "sampled_start_utc": "2026-12-31T05:50:58.929535+00:00",
+        "sampled_end_utc": "2026-12-31T05:50:58.964731+00:00"
+      },
+      "wake_guard_zero": true,
+      "temp_cleanup": {
+        "run_dir": "<tmp>/z502-v421-run",
+        "card_img_path": "<tmp>/z502-v421-run/card.img",
+        "nand_img_path": "<tmp>/z502-v421-run/nand.img",
+        "verified_at_utc": "2026-12-31T05:50:59.328519+00:00",
+        "run_dir_exists": false,
+        "card_img_exists": false,
+        "nand_img_exists": false,
+        "cleaned_ok": true
+      },
+      "counts": {
+        "unmodelled": 0,
+        "z63_stop": 0,
+        "nack": 0,
+        "guest_writes": 0,
+        "raw_faults": {
+          "NACK bank 0": 0,
+          "NACK bank 3": 0,
+          "UNMODELLED": 0,
+          "Z63_STOP": 0
+        },
+        "idle_strobes": 111
+      },
+      "disk_audit": {
+        "bios_pre": {
+          "path": "<tmp>/z502-v421-run/eg.bi",
+          "size_bytes": 80017781,
+          "sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+          "sha256sum_verified": true,
+          "measured_at_utc": "2026-12-31T05:50:50.430380+00:00"
+        },
+        "sd_wl_pre": {
+          "present": true,
+          "sd_path": "::/Z502/WL.PAT",
+          "size_bytes": 21320,
+          "sha256": "1ac96a53442b28f20b7b3ada710afb6e8de50f791f929352d3403c176a79e3db",
+          "measured_at_utc": "2026-12-31T05:50:50.438121+00:00"
+        },
+        "bios_post": {
+          "path": "<tmp>/z502-v421-run/eg.bi",
+          "size_bytes": 80017781,
+          "sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+          "sha256sum_verified": true,
+          "measured_at_utc": "2026-12-31T05:50:59.300936+00:00"
+        },
+        "sd_wl_post": {
+          "present": true,
+          "sd_path": "::/Z502/WL.PAT",
+          "size_bytes": 21320,
+          "sha256": "1ac96a53442b28f20b7b3ada710afb6e8de50f791f929352d3403c176a79e3db",
+          "measured_at_utc": "2026-12-31T05:50:59.309153+00:00"
+        }
+      },
+      "loaded_eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+      "pass": true,
+      "exports_manifest": {
+        "case": "qemu-combo_default",
+        "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+        "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+        "count": 1,
+        "files": [
+          {
+            "file": "exports/combo_default.lcd.ppm",
+            "bytes": 1036815,
+            "sha256": "78a6fa771f69921561b2414a9fd5801e88cc4cfea10e4885b41ec687df14b9f0"
+          }
+        ]
+      }
+    },
+    "combo_arri_fc": {
+      "case": "combo_arri_fc",
+      "package_name": "CleanRoom-v4.2.0-FXCore.zplugin",
+      "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+      "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+      "boot_ok": true,
+      "wake_guard_pre_boot": {
+        "va_start": "0x0A16586000",
+        "va_end": "0x0A16589000",
+        "bytes_read": 12288,
+        "words_read": 3072,
+        "chunks": 12,
+        "chunk_words": 256,
+        "nonzero_words": 0,
+        "all_zero": true,
+        "sha256": "f3cc103136423a57975750907ebc1d367e2985ac6338976d4d5a439f50323f4a",
+        "sampled_start_utc": "2026-12-31T05:51:01.690386+00:00",
+        "sampled_end_utc": "2026-12-31T05:51:01.712192+00:00"
+      },
+      "boot_sec": 5.5,
+      "loader_ram": {
+        "magic": "0x46584333",
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "loaded": 1,
+        "last_status": 10,
+        "mount_gen0": 1,
+        "mount_gen1": 0,
+        "mounted_mask": 1,
+        "tick_count": 766,
+        "patch_crc32": "0x3E929537",
+        "patch_size": 21256,
+        "probe_done": 1,
+        "api_struct_size": 192
+      },
+      "combo_state_t0": {
+        "magic": "0x44435846",
+        "version": 2,
+        "policy": 0,
+        "fault_inject": 0,
+        "overall_status": 1,
+        "active_mask": 3,
+        "isolated_mask": 0,
+        "module_count": 2,
+        "last_rc": 0,
+        "init_seq_count": 2,
+        "deinit_seq_count": 0,
+        "tick_dispatch_cnt": 766,
+        "mod_state": [
+          1,
+          1
+        ],
+        "mod_rc": [
+          0,
+          0
+        ],
+        "mod_init_order": [
+          1,
+          2
+        ],
+        "mod_deinit_order": [
+          0,
+          0
+        ],
+        "lut_magic_observed": "0x4C464331",
+        "sd_magic_observed": "0x33444453",
+        "sd_state_flags_observed": 0
+      },
+      "lut_state_t0": {
+        "magic": "0x4C464331",
+        "version": 2,
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "fc_mode": 1,
+        "active_slot": 0,
+        "apply_mask": 3,
+        "slot_valid_mask": "0x0000",
+        "frame_seq": 60,
+        "fc_graded_frames": 60,
+        "lut_graded_frames": 0,
+        "dedup_hits": 5,
+        "last_err": 0,
+        "vsync_pri_calls": 65,
+        "vsync_sec_calls": 0,
+        "lv_task_calls": 65,
+        "mipu_lv_calls": 0,
+        "mipu_still_calls": 0,
+        "tick_calls": 766,
+        "cfg_loaded": 1,
+        "sd_loaded_slots": 0,
+        "last_lv_w": 736,
+        "last_lv_h": 480,
+        "last_lv_fmt": 4,
+        "hooks_registered": "0x3F"
+      },
+      "sd_state_t0": {
+        "magic": "0x33444453",
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "state_flags": 0,
+        "close_err_count": 0,
+        "ipu_busy_va": "0x0000000000000000",
+        "arena_last_rc": 1,
+        "arena_close_err": 0,
+        "models": [
+          {
+            "model_id": 740,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          },
+          {
+            "model_id": 744,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          },
+          {
+            "model_id": 754,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          }
+        ]
+      },
+      "wake_guard_t0": {
+        "va_start": "0x0A16586000",
+        "va_end": "0x0A16589000",
+        "bytes_read": 12288,
+        "words_read": 3072,
+        "chunks": 12,
+        "chunk_words": 256,
+        "nonzero_words": 0,
+        "all_zero": true,
+        "sha256": "f3cc103136423a57975750907ebc1d367e2985ac6338976d4d5a439f50323f4a",
+        "sampled_start_utc": "2026-12-31T05:51:07.468106+00:00",
+        "sampled_end_utc": "2026-12-31T05:51:07.552030+00:00"
+      },
+      "combo_state_t1": {
+        "magic": "0x44435846",
+        "version": 2,
+        "policy": 0,
+        "fault_inject": 0,
+        "overall_status": 1,
+        "active_mask": 3,
+        "isolated_mask": 0,
+        "module_count": 2,
+        "last_rc": 0,
+        "init_seq_count": 2,
+        "deinit_seq_count": 0,
+        "tick_dispatch_cnt": 1384,
+        "mod_state": [
+          1,
+          1
+        ],
+        "mod_rc": [
+          0,
+          0
+        ],
+        "mod_init_order": [
+          1,
+          2
+        ],
+        "mod_deinit_order": [
+          0,
+          0
+        ],
+        "lut_magic_observed": "0x4C464331",
+        "sd_magic_observed": "0x33444453",
+        "sd_state_flags_observed": 0
+      },
+      "lut_state_t1": {
+        "magic": "0x4C464331",
+        "version": 2,
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "fc_mode": 1,
+        "active_slot": 0,
+        "apply_mask": 3,
+        "slot_valid_mask": "0x0000",
+        "frame_seq": 121,
+        "fc_graded_frames": 121,
+        "lut_graded_frames": 0,
+        "dedup_hits": 5,
+        "last_err": 0,
+        "vsync_pri_calls": 126,
+        "vsync_sec_calls": 0,
+        "lv_task_calls": 126,
+        "mipu_lv_calls": 0,
+        "mipu_still_calls": 0,
+        "tick_calls": 1387,
+        "cfg_loaded": 1,
+        "sd_loaded_slots": 0,
+        "last_lv_w": 736,
+        "last_lv_h": 480,
+        "last_lv_fmt": 4,
+        "hooks_registered": "0x3F"
+      },
+      "sd_state_t1": {
+        "magic": "0x33444453",
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "state_flags": 0,
+        "close_err_count": 0,
+        "ipu_busy_va": "0x0000000000000000",
+        "arena_last_rc": 1,
+        "arena_close_err": 0,
+        "models": [
+          {
+            "model_id": 740,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          },
+          {
+            "model_id": 744,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          },
+          {
+            "model_id": 754,
+            "status": 1,
+            "last_rc": 1,
+            "bytes_written": 0,
+            "slot_invalid": 0
+          }
+        ]
+      },
+      "wake_guard_t1": {
+        "va_start": "0x0A16586000",
+        "va_end": "0x0A16589000",
+        "bytes_read": 12288,
+        "words_read": 3072,
+        "chunks": 12,
+        "chunk_words": 256,
+        "nonzero_words": 0,
+        "all_zero": true,
+        "sha256": "f3cc103136423a57975750907ebc1d367e2985ac6338976d4d5a439f50323f4a",
+        "sampled_start_utc": "2026-12-31T05:51:10.059725+00:00",
+        "sampled_end_utc": "2026-12-31T05:51:10.092909+00:00"
+      },
+      "wake_guard_zero": true,
+      "temp_cleanup": {
+        "run_dir": "<tmp>/z502-v421-run",
+        "card_img_path": "<tmp>/z502-v421-run/card.img",
+        "nand_img_path": "<tmp>/z502-v421-run/nand.img",
+        "verified_at_utc": "2026-12-31T05:51:10.468709+00:00",
+        "run_dir_exists": false,
+        "card_img_exists": false,
+        "nand_img_exists": false,
+        "cleaned_ok": true
+      },
+      "counts": {
+        "unmodelled": 0,
+        "z63_stop": 0,
+        "nack": 0,
+        "guest_writes": 0,
+        "raw_faults": {
+          "NACK bank 0": 0,
+          "NACK bank 3": 0,
+          "UNMODELLED": 0,
+          "Z63_STOP": 0
+        },
+        "idle_strobes": 124
+      },
+      "disk_audit": {
+        "bios_pre": {
+          "path": "<tmp>/z502-v421-run/eg.bi",
+          "size_bytes": 80017781,
+          "sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+          "sha256sum_verified": true,
+          "measured_at_utc": "2026-12-31T05:51:01.061713+00:00"
+        },
+        "sd_wl_pre": {
+          "present": true,
+          "sd_path": "::/Z502/WL.PAT",
+          "size_bytes": 21320,
+          "sha256": "1ac96a53442b28f20b7b3ada710afb6e8de50f791f929352d3403c176a79e3db",
+          "measured_at_utc": "2026-12-31T05:51:01.069336+00:00"
+        },
+        "bios_post": {
+          "path": "<tmp>/z502-v421-run/eg.bi",
+          "size_bytes": 80017781,
+          "sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+          "sha256sum_verified": true,
+          "measured_at_utc": "2026-12-31T05:51:10.436328+00:00"
+        },
+        "sd_wl_post": {
+          "present": true,
+          "sd_path": "::/Z502/WL.PAT",
+          "size_bytes": 21320,
+          "sha256": "1ac96a53442b28f20b7b3ada710afb6e8de50f791f929352d3403c176a79e3db",
+          "measured_at_utc": "2026-12-31T05:51:10.444465+00:00"
+        }
+      },
+      "loaded_eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+      "pass": true,
+      "exports_manifest": {
+        "case": "qemu-combo_arri_fc",
+        "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+        "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+        "count": 1,
+        "files": [
+          {
+            "file": "exports/combo_arri_fc.lcd.ppm",
+            "bytes": 1036815,
+            "sha256": "634cb5024bda5a4ef162ab799ae1422b3fe757f2e1268d6ccaa5a50cfea561a7"
+          }
+        ]
+      }
+    },
+    "standalone_wake_probe": {
+      "case": "standalone_wake_probe",
+      "package_name": "CleanRoom-v4.2.0-FXCore.zplugin",
+      "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+      "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+      "boot_ok": true,
+      "boot_sec": 5.05,
+      "loader_ram": {
+        "magic": "0x46584333",
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "loaded": 1,
+        "last_status": 10,
+        "mount_gen0": 1,
+        "mount_gen1": 0,
+        "mounted_mask": 1,
+        "tick_count": 629,
+        "patch_crc32": "0x6A6217BA",
+        "patch_size": 5260,
+        "probe_done": 1,
+        "api_struct_size": 192
+      },
+      "wake_state_t0": {
+        "magic": "0x31525057",
+        "version": 1,
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "cntfrq_el0": 24000000,
+        "cntpct_init": 66388158,
+        "readonly_enforced": 1,
+        "hooks_registered_mask": "0x000",
+        "hooks_skipped_mask": "0x7FF",
+        "hooks_failed_mask": "0x000",
+        "tick_registered": 1,
+        "tick_calls": 629,
+        "ring_count": 0,
+        "isr_count": 0,
+        "last_err": 0,
+        "text_len": 134,
+        "text_prefix": "Z502 WAKE_PROBE RO v1\nBIN=A:\\Z502\\WAKEPRB.BIN TXT=A:\\Z502\\WAKEPR",
+        "stock_hook_rom_mismatches": []
+      },
+      "wake_state_t1": {
+        "magic": "0x31525057",
+        "version": 1,
+        "abi_version": 3,
+        "loader_id": "0x5A500106",
+        "cntfrq_el0": 24000000,
+        "cntpct_init": 66388158,
+        "readonly_enforced": 1,
+        "hooks_registered_mask": "0x000",
+        "hooks_skipped_mask": "0x7FF",
+        "hooks_failed_mask": "0x000",
+        "tick_registered": 1,
+        "tick_calls": 1305,
+        "ring_count": 0,
+        "isr_count": 0,
+        "last_err": 0,
+        "text_len": 134,
+        "text_prefix": "Z502 WAKE_PROBE RO v1\nBIN=A:\\Z502\\WAKEPRB.BIN TXT=A:\\Z502\\WAKEPR",
+        "stock_hook_rom_mismatches": []
+      },
+      "temp_cleanup": {
+        "run_dir": "<tmp>/z502-v421-run",
+        "card_img_path": "<tmp>/z502-v421-run/card.img",
+        "nand_img_path": "<tmp>/z502-v421-run/nand.img",
+        "verified_at_utc": "2026-12-31T05:51:21.645738+00:00",
+        "run_dir_exists": false,
+        "card_img_exists": false,
+        "nand_img_exists": false,
+        "cleaned_ok": true
+      },
+      "counts": {
+        "unmodelled": 0,
+        "z63_stop": 0,
+        "nack": 0,
+        "guest_writes": 0,
+        "raw_faults": {
+          "NACK bank 0": 0,
+          "NACK bank 3": 0,
+          "UNMODELLED": 0,
+          "Z63_STOP": 0
+        },
+        "idle_strobes": 123
+      },
+      "disk_audit": {
+        "bios_pre": {
+          "path": "<tmp>/z502-v421-run/eg.bi",
+          "size_bytes": 80017781,
+          "sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+          "sha256sum_verified": true,
+          "measured_at_utc": "2026-12-31T05:51:12.210013+00:00"
+        },
+        "sd_wl_pre": {
+          "present": true,
+          "sd_path": "::/Z502/WL.PAT",
+          "size_bytes": 5324,
+          "sha256": "1ae29e2b22735ac58c87567567f7dc5c0dbbfaf756e46f16ebb88cf4f5f64009",
+          "measured_at_utc": "2026-12-31T05:51:12.217654+00:00"
+        },
+        "bios_post": {
+          "path": "<tmp>/z502-v421-run/eg.bi",
+          "size_bytes": 80017781,
+          "sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+          "sha256sum_verified": true,
+          "measured_at_utc": "2026-12-31T05:51:21.616933+00:00"
+        },
+        "sd_wl_post": {
+          "present": true,
+          "sd_path": "::/Z502/WL.PAT",
+          "size_bytes": 5324,
+          "sha256": "1ae29e2b22735ac58c87567567f7dc5c0dbbfaf756e46f16ebb88cf4f5f64009",
+          "measured_at_utc": "2026-12-31T05:51:21.625106+00:00"
+        }
+      },
+      "loaded_eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+      "pass": true,
+      "exports_manifest": {
+        "case": "qemu-standalone_wake_probe",
+        "package_sha256": "bfaa405c1a566de3266c3c417325885df7e8eff1f74fecd5daa633a89c5474af",
+        "eg_sha256": "1bbcb2d54f5bc938ef0328684286c12f9dd3c047028bf1a8d3f54f9138d7b3a6",
+        "count": 1,
+        "files": [
+          {
+            "file": "exports/standalone_wake_probe.lcd.ppm",
+            "bytes": 1036815,
+            "sha256": "82a96c4bac9a473518c252eff83cd54b351a6cc03c5ccb6b9e22d25b84bc4579"
+          }
+        ]
+      }
+    }
+  },
+  "temp_cleanup_summary": {
+    "bios_work_dir": "<tmp>/z502-v421-run",
+    "bios_work_dir_exists": false,
+    "verified_at_utc": "2026-12-31T05:51:21.842003+00:00",
+    "remaining_tmp_z502_v421_entries": [],
+    "all_cases_cleaned_ok": true
+  },
+  "visual_diff_combo_arri_fc": {
+    "size": [
+      720,
+      480
+    ],
+    "roi_pixels": 115200,
+    "changed_pixels": 115200,
+    "changed_ratio": 1.0
+  },
+  "visual_pass": true,
+  "overall_pass": true
+}

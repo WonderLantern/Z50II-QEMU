@@ -1,0 +1,97 @@
+{
+  "total": 18,
+  "passed": 18,
+  "failed": 0,
+  "cases": [
+    {
+      "test": "T01_z8m1_740_744_754_load",
+      "status": "PASS",
+      "detail": "3/3 Z8M1 models bit-exact in DRAM, ELF#2 untouched"
+    },
+    {
+      "test": "T02_missing_files_skip",
+      "status": "PASS",
+      "detail": "3/3 skipped cleanly, stock DRAM untouched"
+    },
+    {
+      "test": "T03_bad_body_crc_zero_pollution",
+      "status": "PASS",
+      "detail": "rc=-10, 740 DRAM 0 bytes polluted"
+    },
+    {
+      "test": "T04_bad_hdr_crc_zero_pollution",
+      "status": "PASS",
+      "detail": "rc=-8, 744 DRAM 0 bytes polluted"
+    },
+    {
+      "test": "T05_wrong_size_rejected",
+      "status": "PASS",
+      "detail": "truncated rc=-9, oversized rc=-9, 754 DRAM untouched"
+    },
+    {
+      "test": "T06_done_zero_rejected",
+      "status": "PASS",
+      "detail": "rc=-3, 744 DRAM untouched when DONE==0"
+    },
+    {
+      "test": "T07_arena_and_ipu_busy_gates",
+      "status": "PASS",
+      "detail": "bad arena rc=-2, unarmed ipu gate rc=-19 (0 writes), ipu_busy rc=-4"
+    },
+    {
+      "test": "T08_raw_body_and_740_alt_compat",
+      "status": "PASS",
+      "detail": "raw 1165636 ok; short 1165604 denied by default (-9), allowed with flag (status=4)"
+    },
+    {
+      "test": "T09_arena_bitexact_0x401E4000",
+      "status": "PASS",
+      "detail": "7,600 B BIT-EXACT match (sha256=a165c0084fe11d39..., br=35, c64=35, sp=19)"
+    },
+    {
+      "test": "T10_arena_fxcore_0x40940000",
+      "status": "PASS",
+      "detail": "35/35 external B/BL verified, S1_dyn=6, dyn_stub_va=0x408F0800 published"
+    },
+    {
+      "test": "T11_arena_missing_and_bad_crc",
+      "status": "PASS",
+      "detail": "missing rc=1 (state_flags=0), bad CRC rc=-10 (state_flags=0)"
+    },
+    {
+      "test": "T12_wl_patch_entry_abi_v3_192b",
+      "status": "PASS",
+      "detail": "192 B API v3 validated, state@0x0A16580000, OG_FLIGHT untouched; default IPU gate fail-closed (-19, arena=0)"
+    },
+    {
+      "test": "T13_b1_real_fxcore_loader_e2e",
+      "status": "PASS",
+      "detail": "Real fxcore_loader_c103 LOADED WL.PAT & WL~1.PAT (status=10, loaded=1, crc32=0x6030F702), OG_FLIGHT untouched"
+    },
+    {
+      "test": "T14_b1_b2_real_loader_atomic_rollback",
+      "status": "PASS",
+      "detail": "bad ARENA & bad-CRC-model+valid-ARENA -> Loader status=9 (INIT_FAIL), arena_active=0, dyn_af_enabled=0"
+    },
+    {
+      "test": "T15_b2_pass2_quarantine_close_bounds",
+      "status": "PASS",
+      "detail": "Pass2 EOF zero-wiped & slot_invalid persisted across SKIP_NOFILE + hot re-entry (first write stlr 0@+0x0C); hdr-fail status=5; close -18; nread>rem -6"
+    },
+    {
+      "test": "T16_b4_prod_flags_overflow_isolation",
+      "status": "PASS",
+      "detail": "flags (-1), cap=7601/align (-1), bad RX/RW alias incl. (0x401E4000,scratch) & SD in-place (-21, 0 writes, state_flags=0), overlap (-20), ELF#2 (-5), overflow (-17), preimage wipe (-15)"
+    },
+    {
+      "test": "T17_b3_trampolines_21_inactive_diff",
+      "status": "PASS",
+      "detail": "21/21 inactive 100% stock semantics (incl. #1 x30=0x40E00750, #2/#3 regs+NZCV, #5 hi/!hi)"
+    },
+    {
+      "test": "T18_b3_trampolines_active_and_dyn_stub",
+      "status": "PASS",
+      "detail": "21/21 active SP/DYN routing, #2/#3 zero x16/x17/SP/NZCV clobber, atomic stlr=6/ldar=21"
+    }
+  ]
+}
